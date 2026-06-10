@@ -16,6 +16,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Binding here (before role dispatch) means the very first SessionStart already injects the
 # brief AND the sessionTitle — the session renames itself to the branch's stable title with
 # no manual /conductor-cc:cd-bind step.
+# CD_ROLE=explainer spawns the fixed dirty-questions sidecar — no brief required.
+if [ "$ROLE" = "unbound" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
+  if printf '{"session_id":"%s","role":"explainer","branch_id":null}\n' "$CD_SID" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null; then
+    ROLE="explainer"
+  fi
+fi
+
 if [ "$ROLE" = "unbound" ] && [ -n "${CD_BRANCH:-}" ] && [ -f "$CD_DIR/branches/$CD_BRANCH/brief.md" ]; then
   if printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$CD_SID" "$CD_BRANCH" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null; then
     tmp="$(mktemp)" \
