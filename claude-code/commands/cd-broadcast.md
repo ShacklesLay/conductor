@@ -22,14 +22,18 @@ Do this:
    session (`pane_current_command` is `claude` or `node`). If it shows a bare shell
    (`bash`/`zsh`), the branch exited: sending would execute the text **as a shell command** —
    skip it and report instead.
-3. Send to each target **by pane id** (from the list above), never by index or the active pane:
+3. Send to each target **by pane id** (from the list above), never by index or the active
+   pane. **Send the text and the Enter as two separate send-keys calls** — a single call's
+   trailing Enter gets swallowed by the claude TUI's paste detection, leaving the message
+   sitting unsubmitted in the input box:
 
    ```bash
-   tmux send-keys -t "<pane-id>" "<message>" Enter
+   tmux send-keys -t "<pane-id>" "<message>"
+   tmux send-keys -t "<pane-id>" Enter
    ```
 
-   If the branch is mid-turn, the text queues in its input box and submits when it can —
-   that is fine.
+   If a message still sits unsubmitted, send that pane one more bare `Enter`. If the branch
+   is mid-turn, the text queues in its input box and submits when it can — that is fine.
 4. Report per target: sent / skipped (no pane) / skipped (not a claude session). Suggest a
    file-level check the user can run later to verify compliance (e.g.
    `ls .conductor/branches/*/completion-report.md`).

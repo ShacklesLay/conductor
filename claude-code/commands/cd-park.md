@@ -15,15 +15,25 @@ Do this:
 
 1. **Broadcast the persist order** to every active branch with a live claude pane (same
    safety rules as `/conductor-cc:cd-broadcast`: target panes by title from the list above,
-   skip panes whose `pane_current_command` is a bare shell):
+   skip panes whose `pane_current_command` is a bare shell). First clear stale signals from
+   any previous park: `rm -f .conductor/branches/*/parked.ok`. Then per pane — **send the
+   text and the Enter as two separate send-keys calls** (a single call's trailing Enter gets
+   swallowed by the TUI's paste detection and the message sits unsubmitted):
 
    ```bash
-   tmux send-keys -t "<pane-id>" "限额将至，请立即收尾：把当前状态写到 .conductor/branches/<你的ID>/wip.md，必须覆盖：已完成 / 进行中 / 下一步 / 关键决策 / 已排除的死胡同及原因 / 你读过的关键文件清单 / 与用户达成的口头约定。然后 git add -A && git commit 你的工作（未完成也提交为 WIP）。完成后停手待命。" Enter
+   tmux send-keys -t "<pane-id>" "限额将至，请立即收尾，按顺序做完：① 把当前状态写到 .conductor/branches/<你的ID>/wip.md，必须覆盖：已完成 / 进行中 / 下一步 / 关键决策 / 已排除的死胡同及原因 / 你读过的关键文件清单 / 与用户达成的口头约定；② git add -A && git commit 你的工作（未完成也提交为 WIP）；③ 全部做完后，最后创建空文件 .conductor/branches/<你的ID>/parked.ok 作为完成信号，然后停手待命。"
+   tmux send-keys -t "<pane-id>" Enter
    ```
 
-2. **Verify on files, not replies**: poll `ls .conductor/branches/*/wip.md` and
-   `git log --oneline -5` until every active branch has its wip.md and a fresh commit.
-   Report any straggler to the user so they can nudge that pane directly.
+   If a message still sits unsubmitted in a pane's input box, send that pane one more
+   bare `Enter`.
+
+2. **Wait for explicit completion signals — do NOT busy-poll.** A branch's FINAL act is
+   creating `parked.ok` (after its commit), so the signal cannot race ahead of the work.
+   Check once: `ls .conductor/branches/*/parked.ok` against the active list. If any branch
+   is missing, report WHICH to the user and stop — proceed only when the user says they are
+   done (then re-check), or when every `parked.ok` is present. The user's word may override
+   a missing signal (e.g. a branch they nudged manually).
 
 3. **Snapshot the master**: bring `.conductor/master-snapshot.md` current (goal, wave,
    confirmed decisions, merge state — distilled).

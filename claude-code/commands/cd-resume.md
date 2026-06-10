@@ -53,6 +53,7 @@ Parked manifest + identity check:
    ```
 
 3. Confirm with the user that every pane greeted with the right identity and resumed state,
-   then archive the manifest: `mv .conductor/parked.md .conductor/snapshots/parked-<date>.md`.
+   then archive the manifest and clear the park signals:
+   `mv .conductor/parked.md .conductor/snapshots/parked-<date>.md && rm -f .conductor/branches/*/parked.ok`.
    Branches resumed fresh should delete their wip.md once its content is reflected in their
    ongoing work (it otherwise reinjects forever on every restart).
