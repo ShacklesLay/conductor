@@ -23,13 +23,17 @@ Do this:
    (`bash`/`zsh`), the branch exited: sending would execute the text **as a shell command** —
    skip it and report instead.
 3. Send to each target **by pane id** (from the list above), never by index or the active
-   pane. **Send the text and the Enter as two separate send-keys calls** — a single call's
-   trailing Enter gets swallowed by the claude TUI's paste detection, leaving the message
-   sitting unsubmitted in the input box:
+   pane. Do ALL targets in **ONE Bash call** (every extra tool call round-trips the whole
+   master context). Inside it, text and Enter stay **two separate tmux invocations** — a
+   single send-keys' trailing Enter gets swallowed by the claude TUI's paste detection,
+   leaving the message sitting unsubmitted in the input box:
 
    ```bash
-   tmux send-keys -t "<pane-id>" "<message>"
-   tmux send-keys -t "<pane-id>" Enter
+   MSG="<message>" && for P in <pane-id> <pane-id> …; do
+     tmux send-keys -t "$P" "$MSG"
+     sleep 0.3
+     tmux send-keys -t "$P" Enter
+   done
    ```
 
    If a message still sits unsubmitted, send that pane one more bare `Enter`. If the branch

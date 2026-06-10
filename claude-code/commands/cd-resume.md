@@ -38,7 +38,9 @@ Parked manifest + identity check:
    Ask the user per branch when unclear.
 
 2. Spawn one pane per parked branch (this is `/conductor-cc:cd-enter`'s block with the spawn
-   command substituted — run once per branch):
+   command substituted). Spawn ALL branches in **ONE Bash call** — repeat the block below
+   per branch inside the same call, separated by `&&` (every extra tool call round-trips
+   the whole master context):
 
    ```bash
    B="CD-NNN" && \

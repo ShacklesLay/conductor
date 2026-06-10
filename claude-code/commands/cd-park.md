@@ -15,18 +15,28 @@ Do this:
 
 1. **Broadcast the persist order** to every active branch with a live claude pane (same
    safety rules as `/conductor-cc:cd-broadcast`: target panes by title from the list above,
-   skip panes whose `pane_current_command` is a bare shell). First clear stale signals from
-   any previous park: `rm -f .conductor/branches/*/parked.ok`. Then per pane — **send the
-   text and the Enter as two separate send-keys calls** (a single call's trailing Enter gets
-   swallowed by the TUI's paste detection and the message sits unsubmitted):
+   skip panes whose `pane_current_command` is a bare shell). Do the whole broadcast in **ONE
+   Bash call** — pre-clean stale signals, then loop over the target pane ids. Inside the
+   loop, text and Enter stay **two separate tmux invocations** (a single send-keys' trailing
+   Enter gets swallowed by the TUI's paste detection), but that does NOT mean two tool
+   calls:
 
    ```bash
-   tmux send-keys -t "<pane-id>" "限额将至，请立即收尾，按顺序做完：① 把当前状态写到 .conductor/branches/<你的ID>/wip.md，必须覆盖：已完成 / 进行中 / 下一步 / 关键决策 / 已排除的死胡同及原因 / 你读过的关键文件清单 / 与用户达成的口头约定；② git add -A && git commit 你的工作（未完成也提交为 WIP）；③ 全部做完后，最后创建空文件 .conductor/branches/<你的ID>/parked.ok 作为完成信号，然后停手待命。"
-   tmux send-keys -t "<pane-id>" Enter
+   MSG="限额将至，请立即收尾，按顺序做完：① 更新 .conductor/branches/<你的ID>/wip.md —— 若平时已维护到最新，只补差异即可。只写 repo 找不回来的东西（git log 能查到的不要写），bullet 体，全文 ≤40 行，覆盖：进行中 / 下一步 / 关键决策 / 已排除的死胡同及原因 / 与用户达成的口头约定；② git add -A && git commit 你的工作（未完成也提交为 WIP）；③ 全部做完后，最后创建空文件 .conductor/branches/<你的ID>/parked.ok 作为完成信号，然后停手待命。" && \
+   rm -f .conductor/branches/*/parked.ok && \
+   for P in <pane-id> <pane-id> …; do
+     tmux send-keys -t "$P" "$MSG"
+     sleep 0.3
+     tmux send-keys -t "$P" Enter
+   done
    ```
 
    If a message still sits unsubmitted in a pane's input box, send that pane one more
    bare `Enter`.
+
+   Token note: a branch idle past the 5-minute prompt-cache TTL re-reads its whole context
+   at full price when the order lands — parking while branches are still warm is much
+   cheaper than parking after everyone has gone cold.
 
 2. **Wait for explicit completion signals — do NOT busy-poll.** A branch's FINAL act is
    creating `parked.ok` (after its commit), so the signal cannot race ahead of the work.
