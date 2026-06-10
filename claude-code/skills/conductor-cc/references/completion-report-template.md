@@ -1,6 +1,6 @@
 # Completion Report: <branch-id> — <title>
 
-Written by `/cd-complete` in the branch session, only after the user confirms completion.
+Written by `/conductor-cc:cd-complete` in the branch session, only after the user confirms completion.
 It is the ONLY thing the master reads at merge time.
 
 ## Result

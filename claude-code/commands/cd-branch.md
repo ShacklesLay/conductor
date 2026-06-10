@@ -5,7 +5,7 @@ allowed-tools: ["Bash", "Read", "Edit", "Write"]
 ---
 
 Existing branches and waves (for picking the next id and placing the wave):
-!`jq -r '{next_index:( ([.branches|keys[]|sub("CD-";"")|tonumber]|max // 0) + 1 ), branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /cd-init first."`
+!`jq -r '{next_index:( ([.branches|keys[]|sub("CD-";"")|tonumber]|max // 0) + 1 ), branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /conductor-cc:cd-init first."`
 
 Request: `$ARGUMENTS`
 
@@ -36,4 +36,4 @@ Do this:
    If you make/imply a decision affecting other branches, scope, naming, or goals, record it
    under "Proposed Global Decisions" in the completion report; it is not binding until the master confirms it.
    ```
-5. Do NOT open a session. Tell the user: review the card, then `/cd-enter CD-NNN` to start the branch in a new tab.
+5. Do NOT open a session. Tell the user: review the card, then `/conductor-cc:cd-enter CD-NNN` to start the branch in a new tab.

@@ -45,7 +45,7 @@ case "$rel" in
     fi
     ;;
   branches/*/completion-report.md)
-    # The branch wrote its report (via /cd-complete, i.e. user-confirmed). The branch
+    # The branch wrote its report (via /conductor-cc:cd-complete, i.e. user-confirmed). The branch
     # cannot edit registry.json through tools, so the hook performs the transition.
     bid="${rel#branches/}"; bid="${bid%/completion-report.md}"
     if [ -n "$bid" ]; then

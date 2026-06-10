@@ -35,7 +35,7 @@ if [ "$ROLE" = "branch" ] || [ "$ROLE" = "explainer" ] || [ "$ROLE" = "dispatch"
           branches/"$BRANCH_ID"/*) : ;;                 # own branch dir: allow
           bindings/"$CD_SID".json) : ;;                 # own binding: allow
           *)
-            cd_decide deny "Branch sessions cannot write Conductor master records ($rel_in_conductor). Put outcomes in your completion-report via /cd-complete; the master merges only approved reports."
+            cd_decide deny "Branch sessions cannot write Conductor master records ($rel_in_conductor). Put outcomes in your completion-report via /conductor-cc:cd-complete; the master merges only approved reports."
             ;;
         esac
       fi
@@ -62,7 +62,7 @@ if [ "$rel_in_conductor" = "master-snapshot.md" ]; then
       if [ -f "$CD_DIR/.merge-lock" ]; then
         mb="$(cat "$CD_DIR/.merge-lock" 2>/dev/null | tr -d '[:space:]')"
         if [ -n "$mb" ] && [ ! -f "$CD_DIR/branches/$mb/report.approved" ]; then
-          cd_decide deny "Merge gate: no approved completion-report for $mb. Run /cd-merge (it runs cd-merge-verify, which writes the approval) instead of editing the snapshot directly."
+          cd_decide deny "Merge gate: no approved completion-report for $mb. Run /conductor-cc:cd-merge (it runs cd-merge-verify, which writes the approval) instead of editing the snapshot directly."
         fi
       fi
       ;;

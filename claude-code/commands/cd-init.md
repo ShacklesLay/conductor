@@ -16,5 +16,5 @@ Master discipline now in effect (enforced by hooks):
 
 Next steps to tell the user:
 1. Edit `.conductor/master-snapshot.md` to capture the real goal and constraints.
-2. `/cd-branch "<title>" --role <role> --wave <n>` to create the first branch card.
-3. `/cd-status` any time for the Today View.
+2. `/conductor-cc:cd-branch "<title>" --role <role> --wave <n>` to create the first branch card.
+3. `/conductor-cc:cd-status` any time for the Today View.

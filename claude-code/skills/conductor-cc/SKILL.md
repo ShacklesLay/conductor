@@ -26,7 +26,7 @@ so this skill only has to carry the **judgment** the hooks can't.
 - **PreToolUse hook** = three gates: (a) read-firewall — broad/external reads in master are denied, forcing you to delegate to Explore/cd-research; (b) merge-gate — the master snapshot can't absorb a branch without an approved report; (c) branch-write-guard — a branch can't write master records.
 - **PostToolUse hook** keeps `registry.json` → `branch-map.md` in sync and performs privileged state transitions.
 
-When a read is denied in the master, that is by design: spawn an **Explore** subagent for codebase questions, or **cd-research** for web/papers, and absorb only the returned conclusion. Do not fight the firewall; `/cd-status --unlock` exists if the user truly needs it off.
+When a read is denied in the master, that is by design: spawn an **Explore** subagent for codebase questions, or **cd-research** for web/papers, and absorb only the returned conclusion. Do not fight the firewall; `/conductor-cc:cd-status --unlock` exists if the user truly needs it off.
 
 ## What YOU must judge (the soft layer)
 
@@ -35,14 +35,14 @@ When a read is denied in the master, that is by design: spawn an **Explore** sub
    - a branch: exploratory / implementation / research / review work with many intermediate details.
    - explainer sidecar: long explanations, tutorials, "I don't fully get this yet."
 2. **Dependency / wave planning** — never assume all branches run in parallel. Classify each: `ready_parallel` (runs now from the current snapshot), `dependent` (needs another branch's output), `gate` (a review/merge/decision), `optional`, `explainer`. Only open current-wave branches. No fixed cap on active interactive branches — the bound is the user's attention, not a number.
-3. **What to merge** — at `/cd-merge`, compress to a short approved record, normalize terminology, and separate **proposed global decisions** for explicit user confirmation. Reject reports that don't meet the brief (the cd-merge-verify subagent backs you up). Explainer output never merges by default.
-4. **Card before session** — create a branch card + brief (`/cd-branch`) before anyone opens a session. If dependencies are ambiguous, ask the user before creating threads.
+3. **What to merge** — at `/conductor-cc:cd-merge`, compress to a short approved record, normalize terminology, and separate **proposed global decisions** for explicit user confirmation. Reject reports that don't meet the brief (the cd-merge-verify subagent backs you up). Explainer output never merges by default.
+4. **Card before session** — create a branch card + brief (`/conductor-cc:cd-branch`) before anyone opens a session. If dependencies are ambiguous, ask the user before creating threads.
 5. **Staleness** — if the master snapshot advances in a way that invalidates an active brief, mark it stale and offer to refresh; don't silently sync.
 6. **Global decisions** — a decision made inside a branch is not binding until confirmed in the master.
 
 ## Commands (the verbs)
 
-`/cd-init` · `/cd-branch` · `/cd-enter` → `/cd-bind` (in the new tab) · `/cd-status` · `/cd-complete` (in the branch) · `/cd-merge` (in the master).
+`/conductor-cc:cd-init` · `/conductor-cc:cd-branch` · `/conductor-cc:cd-enter` → `/conductor-cc:cd-bind` (in the new tab) · `/conductor-cc:cd-status` · `/conductor-cc:cd-complete` (in the branch) · `/conductor-cc:cd-merge` (in the master).
 
 ## Session names
 

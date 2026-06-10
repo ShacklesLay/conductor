@@ -1,7 +1,7 @@
 # Branch Brief: <branch-id> — <title>
 
 The brief is the ONLY context a branch session receives (injected by the SessionStart hook
-after `/cd-bind`). Keep it self-contained.
+after `/conductor-cc:cd-bind`). Keep it self-contained.
 
 ## Purpose Card
 

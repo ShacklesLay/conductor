@@ -27,11 +27,11 @@ Subagents are throwaway reading instruments (Explore / cd-research) and one-shot
 
 ```
 master tab                              branch tab (you drive it directly)
-  /cd-branch  ─ writes brief ─▶ .conductor/branches/CD-001/brief.md
-                                          /cd-bind CD-001   (injects ONLY the brief)
+  /conductor-cc:cd-branch  ─ writes brief ─▶ .conductor/branches/CD-001/brief.md
+                                          /conductor-cc:cd-bind CD-001   (injects ONLY the brief)
                                           …direct, messy work…
-                                          /cd-complete ─▶ completion-report.md
-  /cd-merge CD-001 ◀─ reads ONLY the report ─┘  (cd-merge-verify gates it)
+                                          /conductor-cc:cd-complete ─▶ completion-report.md
+  /conductor-cc:cd-merge CD-001 ◀─ reads ONLY the report ─┘  (cd-merge-verify gates it)
 ```
 
 ## Install (local dev)
@@ -41,13 +41,13 @@ claude plugin validate ./claude-code
 claude --plugin-dir ./claude-code
 ```
 
-Then, in a project: `/cd-init` to make the current session the master.
+Then, in a project: `/conductor-cc:cd-init` to make the current session the master.
 
 ## Commands
 
-`/cd-init` · `/cd-branch "<title>" --role <r> --wave <n>` · `/cd-enter <id>` → `/cd-bind <id>`
-(in the new tab) · `/cd-status [--unlock|--lock]` · `/cd-complete` (in the branch) ·
-`/cd-merge <id>` (in the master).
+`/conductor-cc:cd-init` · `/conductor-cc:cd-branch "<title>" --role <r> --wave <n>` · `/conductor-cc:cd-enter <id>` → `/conductor-cc:cd-bind <id>`
+(in the new tab) · `/conductor-cc:cd-status [--unlock|--lock]` · `/conductor-cc:cd-complete` (in the branch) ·
+`/conductor-cc:cd-merge <id>` (in the master).
 
 ## State (`.conductor/` in the project)
 

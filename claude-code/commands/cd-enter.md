@@ -1,33 +1,44 @@
 ---
-description: Start (or jump to) a branch in its own session — auto-opens a tmux window when available.
+description: Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available.
 argument-hint: "<branch-id>"
 allowed-tools: ["Read", "Bash"]
 ---
 
 Brief for `$ARGUMENTS` (this is exactly what the branch session will receive):
-!`cat ".conductor/branches/$ARGUMENTS/brief.md" 2>/dev/null || echo "No brief for $ARGUMENTS — run /cd-branch first."`
+!`cat ".conductor/branches/$ARGUMENTS/brief.md" 2>/dev/null || echo "No brief for $ARGUMENTS — run /conductor-cc:cd-branch first."`
 
 Environment (decides automatic vs manual start):
-!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then if tmux list-windows -F '#{window_name}' 2>/dev/null | grep -qx "$ARGUMENTS"; then echo "tmux: window '$ARGUMENTS' ALREADY EXISTS — switch to it, don't respawn"; else echo "tmux: available, no window named '$ARGUMENTS' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(tmux list-panes -s -F '#{pane_id} #{pane_title}' | awk -v t="$ARGUMENTS" '$2==t{print $1; exit}')"; if [ -n "$P" ]; then echo "tmux: pane $P is already titled '$ARGUMENTS' — focus it, don't respawn"; else echo "tmux: available, no pane titled '$ARGUMENTS' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 A branch is a **separate session the user drives directly** — the master never sees its
 working history, only its final completion report. Do not do the branch's work here.
 
 **If tmux is available** (per Environment above), open the branch session yourself:
 
-- Window already exists → just switch: `tmux select-window -t "=$ARGUMENTS"`
-- Otherwise spawn a new window named after the branch, rooted at the project root, with
-  claude auto-running the bind (one Bash call):
+- Pane already exists → just focus it:
 
   ```bash
-  tmux new-window -n "$ARGUMENTS" -c "<project-root from Environment>" && \
-  tmux send-keys -t "=$ARGUMENTS" "claude '/cd-bind $ARGUMENTS'" Enter
+  tmux select-window -t "$(tmux display-message -p -t '<pane-id>' '#{window_id}')" && tmux select-pane -t '<pane-id>'
+  ```
+
+- Otherwise spawn it as a **new pane in the master's own window** (one Bash call). Branches
+  live as sibling panes beside the master, side by side:
+
+  ```bash
+  NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
+  tmux select-pane -t "$NP" -T "$ARGUMENTS" && \
+  tmux send-keys -t "$NP" "claude '/conductor-cc:cd-bind $ARGUMENTS'" Enter
   ```
 
   Notes:
-  - No `-d`: the client deliberately follows into the new window — the user asked to *enter*
-    the branch. This master session keeps running; the user returns with `tmux last-window`.
-  - Target windows by exact name (`-t "=$ARGUMENTS"`), never by index or the active window.
+  - **Anchor on `$TMUX_PANE`** (this session's own pane), never the active pane — a bare
+    `split-window` would split whatever the user happens to be looking at.
+  - The new pane takes focus (deliberate — the user asked to *enter* the branch); the master
+    keeps running beside it.
+  - The pane is **titled with the branch id** — `/conductor-cc:cd-broadcast` and the
+    exists-check above both target panes by title, so don't retitle it.
+  - With 3+ panes, even the layout: `tmux select-layout -t "$TMUX_PANE" tiled`
+  - Commands are **namespaced by the plugin**: it is `/conductor-cc:cd-bind`, NOT `/cd-bind`.
   - If the branch needs **file isolation** (it overlaps an in-flight branch's files), create a
     `git worktree` first, use the worktree path for `-c`, and symlink the registry in so hooks
     still resolve the role: `ln -s <project-root>/.conductor <worktree>/.conductor`.
@@ -35,8 +46,9 @@ working history, only its final completion report. Do not do the branch's work h
 **Without tmux**, tell the user:
 
 1. Open a new terminal tab/window in this project directory and run `claude`.
-2. In that new session, run: `/cd-bind $ARGUMENTS`
+2. In that new session, run: `/conductor-cc:cd-bind $ARGUMENTS`
    - This binds the session to `$ARGUMENTS`; its SessionStart will then inject **only** the brief above, and the read-firewall will not apply (a branch is allowed to be dirty).
 
 Either way: the work happens there, interactively. When the user confirms it's done, they run
-`/cd-complete` in the branch session, then `/cd-merge $ARGUMENTS` back here in the master.
+`/conductor-cc:cd-complete` in the branch session, then `/conductor-cc:cd-merge $ARGUMENTS`
+back here in the master.

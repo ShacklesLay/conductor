@@ -22,8 +22,8 @@ elif grep -q 'TODO\|（empty\|<fill' "$snap" 2>/dev/null; then
 fi
 
 if [ "$stale" = "1" ]; then
-  jq -nc '{systemMessage:"Conductor: the master snapshot may be stale before compaction. Run /cd-status and update master-snapshot.md so the distilled state survives the compaction."}' 2>/dev/null \
-    || printf '{"systemMessage":"Conductor: master snapshot may be stale; run /cd-status before compaction."}'
+  jq -nc '{systemMessage:"Conductor: the master snapshot may be stale before compaction. Run /conductor-cc:cd-status and update master-snapshot.md so the distilled state survives the compaction."}' 2>/dev/null \
+    || printf '{"systemMessage":"Conductor: master snapshot may be stale; run /conductor-cc:cd-status before compaction."}'
 fi
 
 exit 0

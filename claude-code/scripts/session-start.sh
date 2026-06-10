@@ -23,10 +23,10 @@ case "$ROLE" in
     ctx="You are the Conductor MASTER session (control room). Hold only goals, constraints, the branch map, confirmed decisions, risks, and approved summaries. Do NOT read raw branch history; branches return through completion reports. Broad/external reads are firewalled here — delegate them to the Explore subagent (codebase) or cd-research (web/papers).
 
 === MASTER SNAPSHOT ===
-${snap:-（empty — run /cd-status or record the goal）}
+${snap:-（empty — run /conductor-cc:cd-status or record the goal）}
 
 === TODAY VIEW ===
-${today:-（no branches yet — /cd-branch to create one）}"
+${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
     cd_session_context "$ctx" "[CD-MAIN][master] $project"
     ;;
 
@@ -38,7 +38,7 @@ ${today:-（no branches yet — /cd-branch to create one）}"
     [ "$stale" = "true" ] && banner="⚠ YOUR BRIEF MAY BE STALE — the master snapshot advanced since this brief was written. Ask the master to refresh before relying on assumptions.
 
 "
-    ctx="${banner}You are Conductor branch ${BRANCH_ID}. Your ONLY context is the brief below. You cannot see the master session or sibling branches. Do not assume access to master history. Decisions you make here are not globally binding until confirmed in the master session. When done, the USER confirms completion, then run /cd-complete.
+    ctx="${banner}You are Conductor branch ${BRANCH_ID}. Your ONLY context is the brief below. You cannot see the master session or sibling branches. Do not assume access to master history. Decisions you make here are not globally binding until confirmed in the master session. When done, the USER confirms completion, then run /conductor-cc:cd-complete.
 
 === BRANCH BRIEF ===
 ${brief:-（brief missing — ask the master to (re)create it）}"
@@ -52,9 +52,9 @@ ${brief:-（brief missing — ask the master to (re)create it）}"
 
   unbound)
     if [ "$CD_SOURCE" = "clear" ]; then
-      ctx="Conductor: this session is UNBOUND after /clear (its session id changed). If this is the master control room, run /cd-init to re-adopt the existing registry. If this is branch CD-XXX, run /cd-bind CD-XXX to re-attach (your brief will be re-injected)."
+      ctx="Conductor: this session is UNBOUND after /clear (its session id changed). If this is the master control room, run /conductor-cc:cd-init to re-adopt the existing registry. If this is branch CD-XXX, run /conductor-cc:cd-bind CD-XXX to re-attach (your brief will be re-injected)."
     else
-      ctx="Conductor: this session is not bound to a role in this project. Run /cd-init if it should be the master, or /cd-bind <branch-id> if it is a branch. Until then, Conductor enforcement is inactive for this session."
+      ctx="Conductor: this session is not bound to a role in this project. Run /conductor-cc:cd-init if it should be the master, or /conductor-cc:cd-bind <branch-id> if it is a branch. Until then, Conductor enforcement is inactive for this session."
     fi
     cd_session_context "$ctx"
     ;;
