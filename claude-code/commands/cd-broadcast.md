@@ -1,0 +1,39 @@
+---
+description: Push a one-way instruction into branch sessions running in tmux windows (no reply returns to master). Master only.
+argument-hint: "\"<message>\" [CD-001 CD-002 … | --all-active]"
+allowed-tools: ["Bash", "Read"]
+---
+
+Active branches and live tmux windows (your candidate targets):
+!`echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /cd-init)"; echo "--- tmux windows ---"; if [ -n "$TMUX" ]; then tmux list-windows -F '#{window_name}  (#{pane_current_command})'; else echo "NOT in tmux — broadcast unavailable; relay through the user instead"; fi`
+
+Request: `$ARGUMENTS`
+
+This is a **one-way** channel by design: the message lands as typed input in each branch
+session; replies stay in the branch and never flow back here (that isolation is the point).
+Confirm outcomes through files (e.g. completion-reports appearing), not through replies.
+
+Do this:
+
+1. Resolve targets: the explicitly listed `CD-NNN` ids, or every `active` branch for
+   `--all-active`. A target is sendable only if a tmux window with that exact name exists.
+2. **Safety check each window before sending** — only send if the window is actually running
+   a claude session (`pane_current_command` is `claude` or `node`). If it shows a bare shell
+   (`bash`/`zsh`), the branch exited: sending would execute the text **as a shell command** —
+   skip it and report instead.
+3. Send to each target (exact-name targeting, never index or the active window):
+
+   ```bash
+   tmux send-keys -t "=CD-NNN" "<message>" Enter
+   ```
+
+   If the branch is mid-turn, the text queues in its input box and submits when it can —
+   that is fine.
+4. Report per target: sent / skipped (no window) / skipped (not a claude session). Suggest a
+   file-level check the user can run later to verify compliance (e.g.
+   `ls .conductor/branches/*/completion-report.md`).
+
+Typical uses: "请把当前进展落盘到 completion-report 并 commit（WIP 也要 commit）" before a
+restart; "master snapshot 已更新，你的 brief 可能过时，继续前先重读" after a merge. Do NOT use
+this to do a branch's work from the master, and never broadcast secrets — the text is plainly
+visible in every target window.
