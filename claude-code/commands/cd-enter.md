@@ -31,6 +31,7 @@ working history, only its final completion report. Do not do the branch's work h
   C=$(echo "117 150 215 183 210 222 109 147" | cut -d' ' -f$(( (10#${N:-0} % 8) + 1 ))) && \
   tmux select-pane -t "$NP" -P "fg=colour$C" && \
   tmux set -w -t "$NP" pane-border-status top && \
+  tmux select-layout -t "$TMUX_PANE" even-horizontal && \
   tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude 'State which branch you are, summarize your brief in 2-3 sentences, then wait for the user.'" Enter
   ```
 
@@ -51,7 +52,9 @@ working history, only its final completion report. Do not do the branch's work h
     `select-pane -P`, derived from the branch number) — CD-001 is the same color across
     respawns and restarts, so color works as the branch's visual identity. The master pane
     stays default-colored: uncolored = the clean control room.
-  - With 3+ panes, even the layout: `tmux select-layout -t "$TMUX_PANE" tiled`
+  - The default layout is **full-height side-by-side columns** (`even-horizontal`, applied on
+    every spawn — the Agent Teams look). If columns get too narrow (many panes on a small
+    screen), switch to a grid: `tmux select-layout -t "$TMUX_PANE" tiled`
   - If the branch needs **file isolation** (it overlaps an in-flight branch's files), create a
     `git worktree` first, use the worktree path for `-c`, and symlink the registry in so hooks
     still resolve the role: `ln -s <project-root>/.conductor <worktree>/.conductor`.
