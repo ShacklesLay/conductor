@@ -46,7 +46,8 @@ def render_branch_map(conductor_dir):
     lines.append("## Snapshot")
     lines.append(f"- Snapshot id: {master.get('snapshot_id', '')}")
     lines.append(f"- Current wave: {master.get('current_wave', '')}")
-    lines.append(f"- Active interactive branch limit: {master.get('active_interactive_branch_limit', 2)}")
+    limit = master.get("active_interactive_branch_limit")
+    lines.append(f"- Active interactive branch limit: {limit if limit else 'none (bound by user attention)'}")
     lines.append("")
 
     lines.append("## Today View")

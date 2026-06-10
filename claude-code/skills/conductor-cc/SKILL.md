@@ -34,7 +34,7 @@ When a read is denied in the master, that is by design: spawn an **Explore** sub
    - master: changes to goals, scope, constraints, the branch map, merges, snapshots.
    - a branch: exploratory / implementation / research / review work with many intermediate details.
    - explainer sidecar: long explanations, tutorials, "I don't fully get this yet."
-2. **Dependency / wave planning** — never assume all branches run in parallel. Classify each: `ready_parallel` (runs now from the current snapshot), `dependent` (needs another branch's output), `gate` (a review/merge/decision), `optional`, `explainer`. Only open current-wave branches. Keep ≤2 active interactive branches; suggest parking/archiving before a third.
+2. **Dependency / wave planning** — never assume all branches run in parallel. Classify each: `ready_parallel` (runs now from the current snapshot), `dependent` (needs another branch's output), `gate` (a review/merge/decision), `optional`, `explainer`. Only open current-wave branches. No fixed cap on active interactive branches — the bound is the user's attention, not a number.
 3. **What to merge** — at `/cd-merge`, compress to a short approved record, normalize terminology, and separate **proposed global decisions** for explicit user confirmation. Reject reports that don't meet the brief (the cd-merge-verify subagent backs you up). Explainer output never merges by default.
 4. **Card before session** — create a branch card + brief (`/cd-branch`) before anyone opens a session. If dependencies are ambiguous, ask the user before creating threads.
 5. **Staleness** — if the master snapshot advances in a way that invalidates an active brief, mark it stale and offer to refresh; don't silently sync.

@@ -10,7 +10,7 @@ Existing branches and waves (for picking the next id and placing the wave):
 Request: `$ARGUMENTS`
 
 Do this:
-1. **Judge** the wave and dependencies (this is your job, not a hook's): is this branch `ready_parallel` (runs now from the current snapshot) or `dependent` (needs another branch's output first)? Respect the active interactive-branch budget (max 2). If dependencies are ambiguous, ask the user before creating the card.
+1. **Judge** the wave and dependencies (this is your job, not a hook's): is this branch `ready_parallel` (runs now from the current snapshot) or `dependent` (needs another branch's output first)? There is no fixed cap on active branches — the bound is the user's attention; if many are already active, ask whether to park one rather than refusing. If dependencies are ambiguous, ask the user before creating the card.
 2. Choose the next id `CD-NNN` from `next_index` above. Build the stable title `[CD-NNN][W<wave>][<role>] <short purpose>`.
 3. **Append the branch to `.conductor/registry.json`** under `.branches["CD-NNN"]` with this shape (status `brief_ready`):
    ```json
