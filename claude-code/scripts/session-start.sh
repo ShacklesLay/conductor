@@ -45,6 +45,7 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
 
   branch)
     brief="$(read_file "$CD_DIR/branches/$BRANCH_ID/brief.md")"
+    wip="$(read_file "$CD_DIR/branches/$BRANCH_ID/wip.md")"
     stale="$(jq -r --arg b "$BRANCH_ID" '.branches[$b].stale // false' "$CD_REGISTRY" 2>/dev/null || echo false)"
     title="$(jq -r --arg b "$BRANCH_ID" '.branches[$b].stable_title // empty' "$CD_REGISTRY" 2>/dev/null || true)"
     banner=""
@@ -54,7 +55,10 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
     ctx="${banner}You are Conductor branch ${BRANCH_ID}. Your ONLY context is the brief below. You cannot see the master session or sibling branches. Do not assume access to master history. Decisions you make here are not globally binding until confirmed in the master session. When done, the USER confirms completion, then run /conductor-cc:cd-complete.
 
 === BRANCH BRIEF ===
-${brief:-（brief missing — ask the master to (re)create it）}"
+${brief:-（brief missing — ask the master to (re)create it）}${wip:+
+
+=== YOUR PARKED WIP (state when this branch was last parked — continue from here) ===
+$wip}"
     cd_session_context "$ctx" "${title:-[$BRANCH_ID] branch}"
     ;;
 
