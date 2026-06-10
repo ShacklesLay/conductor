@@ -3,6 +3,7 @@
 #   A. read-firewall      (master only): block broad/external reads -> force subagent delegation
 #   B. merge-gate         (master only): block master-snapshot edits during a merge w/o approved report
 #   C. branch-write-guard (branch/explainer/dispatch): block writes to Conductor master records
+#   D. master-write-guard (master only): block project-file writes + task runners -> force branch routing
 # Emits a JSON permissionDecision (allow|deny|ask). Silent exit 0 == allow / not-applicable.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -70,6 +71,18 @@ if [ "$rel_in_conductor" = "master-snapshot.md" ]; then
   exit 0   # master editing its own snapshot outside a merge is fine
 fi
 
+# RULE D: master-write-guard — the master is a control room, not an implementer.
+# Writes belong in .conductor/ (briefs, snapshot, registry); project files change
+# only inside branch sessions, so plans confirmed in master cannot silently turn
+# into in-place implementation runs.
+case "$CD_TOOL" in
+  Edit|Write|MultiEdit)
+    if [ -n "$target_abs" ] && [ -z "$rel_in_conductor" ]; then
+      cd_decide "$DOWN" "Master sessions do not edit project files ($target_raw). Route this work to a branch: /conductor-cc:cd-branch + brief, then the user opens it via /conductor-cc:cd-enter. (Escape hatch: CD_FIREWALL_OFF=1 or .conductor/.firewall-off downgrades to ask.)"
+    fi
+    ;;
+esac
+
 # RULE A: read-firewall
 read_allowed() {
   # allow reads of Conductor state and plugin templates
@@ -100,6 +113,9 @@ case "$CD_TOOL" in
     ;;
   Bash)
     cmd="$(cd_tool_input command)"
+    if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])(trellis|task\.py)([^[:alnum:]_]|$)'; then
+      cd_decide "$DOWN" "Task runners (trellis / task.py) do implementation work and must not run in the master session. Route the work to a branch (/conductor-cc:cd-branch) and start the task there."
+    fi
     if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])(rg|grep|egrep|fgrep|ag|find|curl|wget)([^[:alnum:]_]|$)'; then
       cd_decide "$DOWN" "That bash command bulk-reads/fetches into the master context, bypassing the read-firewall. Delegate to the Explore subagent (codebase) or cd-research (web)."
     fi
