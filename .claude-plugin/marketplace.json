@@ -1,0 +1,13 @@
+{
+  "name": "conductor-local",
+  "owner": {
+    "name": "cktan (local fork of Jinghao67/conductor)"
+  },
+  "plugins": [
+    {
+      "name": "conductor-cc",
+      "source": "./claude-code",
+      "description": "Context-hygiene and branch-orchestration for long-running work (tmux-adapter fork: auto-open branch windows, /cd-broadcast, no branch cap)."
+    }
+  ]
+}
