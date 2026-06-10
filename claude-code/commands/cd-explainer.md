@@ -39,7 +39,7 @@ typing in the pane; re-running this command means "new question".
   tmux select-pane -t "$NP" -P "fg=colour245" && \
   tmux set -w -t "$NP" pane-border-status top && \
   tmux select-layout -t "$TMUX_PANE" even-horizontal && \
-  tmux send-keys -t "$NP" "CD_ROLE=explainer claude '自报家门：你是哪个角色、你的边界是什么，然后等用户提问。'" Enter
+  tmux send-keys -t "$NP" "CD_ROLE=explainer claude 'Greet in the working language of the user: state your role and its boundaries, then wait for questions.'" Enter
   ```
 
   `CD_ROLE=explainer` makes the SessionStart hook auto-bind the session as the explainer

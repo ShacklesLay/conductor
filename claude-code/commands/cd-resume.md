@@ -28,7 +28,7 @@ Parked manifest + identity check:
      to fresh + wip — nothing is lost.
    - **Fresh + wip** — spawn a new session; its SessionStart injects the brief **and the
      branch's wip.md**, so it knows where it left off. Spawn command:
-     `CD_BRANCH='CD-NNN' claude '你被恢复了：根据注入的 brief 和 wip 简述你将从哪继续，然后等待用户。'`
+     `CD_BRANCH='CD-NNN' claude 'Greet in the working language of the user: you have been resumed — based on the injected brief and wip, state where you will continue from, then wait.'`
 
 1b. **Cost guidance** — resuming/transplanting reloads the branch's ENTIRE transcript into
    the NEW account's rate window; a 200K-token history is a big bite out of the quota you

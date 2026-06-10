@@ -32,7 +32,7 @@ working history, only its final completion report. Do not do the branch's work h
   tmux select-pane -t "$NP" -P "fg=colour$C" && \
   tmux set -w -t "$NP" pane-border-status top && \
   tmux select-layout -t "$TMUX_PANE" even-horizontal && \
-  tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude 'State which branch you are, summarize your brief in 2-3 sentences, then wait for the user.'" Enter
+  tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude 'Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'" Enter
   ```
 
   Notes:
