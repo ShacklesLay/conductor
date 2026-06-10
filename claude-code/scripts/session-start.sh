@@ -12,6 +12,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 [ "$ROLE" = "none" ] && exit 0
 
+# Auto-bind: /conductor-cc:cd-enter spawns branch panes with CD_BRANCH=<id> in the env.
+# Binding here (before role dispatch) means the very first SessionStart already injects the
+# brief AND the sessionTitle — the session renames itself to the branch's stable title with
+# no manual /conductor-cc:cd-bind step.
+if [ "$ROLE" = "unbound" ] && [ -n "${CD_BRANCH:-}" ] && [ -f "$CD_DIR/branches/$CD_BRANCH/brief.md" ]; then
+  if printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$CD_SID" "$CD_BRANCH" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null; then
+    tmp="$(mktemp)" \
+      && jq --arg b "$CD_BRANCH" --arg s "$CD_SID" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active"' "$CD_REGISTRY" > "$tmp" 2>/dev/null \
+      && mv "$tmp" "$CD_REGISTRY" || rm -f "$tmp" 2>/dev/null
+    ROLE="branch"; BRANCH_ID="$CD_BRANCH"
+  fi
+fi
+
 project="$(jq -r '.project // "project"' "$CD_REGISTRY" 2>/dev/null || echo project)"
 
 read_file() { [ -f "$1" ] && cat "$1" 2>/dev/null || true; }

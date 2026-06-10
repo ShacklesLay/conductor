@@ -27,18 +27,23 @@ working history, only its final completion report. Do not do the branch's work h
   ```bash
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "$ARGUMENTS" && \
-  tmux send-keys -t "$NP" "claude '/conductor-cc:cd-bind $ARGUMENTS'" Enter
+  tmux set -w -t "$NP" pane-border-status top && \
+  tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude" Enter
   ```
 
   Notes:
   - **Anchor on `$TMUX_PANE`** (this session's own pane), never the active pane — a bare
     `split-window` would split whatever the user happens to be looking at.
+  - `CD_BRANCH=<id>` makes the SessionStart hook **auto-bind** the new session: it injects the
+    brief and **renames the session to the branch's stable title** immediately — no manual
+    bind step. If the new pane does NOT greet with the branch brief, fall back to typing
+    `/conductor-cc:cd-bind $ARGUMENTS` there.
   - The new pane takes focus (deliberate — the user asked to *enter* the branch); the master
     keeps running beside it.
-  - The pane is **titled with the branch id** — `/conductor-cc:cd-broadcast` and the
-    exists-check above both target panes by title, so don't retitle it.
+  - The pane is **titled with the branch id** and `pane-border-status top` makes the title
+    visible as the pane's border label — `/conductor-cc:cd-broadcast` and the exists-check
+    above both target panes by title, so don't retitle it.
   - With 3+ panes, even the layout: `tmux select-layout -t "$TMUX_PANE" tiled`
-  - Commands are **namespaced by the plugin**: it is `/conductor-cc:cd-bind`, NOT `/cd-bind`.
   - If the branch needs **file isolation** (it overlaps an in-flight branch's files), create a
     `git worktree` first, use the worktree path for `-c`, and symlink the registry in so hooks
     still resolve the role: `ln -s <project-root>/.conductor <worktree>/.conductor`.
