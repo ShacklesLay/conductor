@@ -28,16 +28,17 @@ working history, only its final completion report. Do not do the branch's work h
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "$ARGUMENTS" && \
   tmux set -w -t "$NP" pane-border-status top && \
-  tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude" Enter
+  tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude 'State which branch you are, summarize your brief in 2-3 sentences, then wait for the user.'" Enter
   ```
 
   Notes:
   - **Anchor on `$TMUX_PANE`** (this session's own pane), never the active pane — a bare
     `split-window` would split whatever the user happens to be looking at.
   - `CD_BRANCH=<id>` makes the SessionStart hook **auto-bind** the new session: it injects the
-    brief and **renames the session to the branch's stable title** immediately — no manual
-    bind step. If the new pane does NOT greet with the branch brief, fall back to typing
-    `/conductor-cc:cd-bind $ARGUMENTS` there.
+    brief (invisibly — SessionStart context does not render in the UI) and **renames the
+    session to the branch's stable title**. The initial prompt makes the branch introduce
+    itself, so the user gets visible confirmation the binding worked. If that intro does NOT
+    mention `$ARGUMENTS`, the auto-bind failed — type `/conductor-cc:cd-bind $ARGUMENTS` there.
   - The new pane takes focus (deliberate — the user asked to *enter* the branch); the master
     keeps running beside it.
   - The pane is **titled with the branch id** and `pane-border-status top` makes the title
