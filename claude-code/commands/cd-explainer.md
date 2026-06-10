@@ -4,20 +4,32 @@ allowed-tools: ["Bash", "Read"]
 ---
 
 Environment:
-!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(tmux list-panes -s -F '#{pane_id} #{pane_title}' | awk '$2=="CD-E01"{print $1; exit}')"; if [ -n "$P" ]; then echo "tmux: pane $P is already CD-E01 — focus it, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(tmux list-panes -s -F '#{pane_id} #{pane_title}' | awk '$2=="CD-E01"{print $1; exit}')"; if [ -n "$P" ]; then echo "tmux: pane $P is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 The explainer is the project's **one fixed sidecar** for questions, tutorials, and long
 explanations: context-rich, deliberately dirty, **non-authoritative — its output never merges
 into the master by default**, and it gets no Trellis task and no completion report. Use one
-per project; do not create CD-E02.
+per project; do not create CD-E02. **"One" constrains its identity, not its lifetime: every
+summon hands the user a blank slate.** Its knowledge source is the on-disk `.conductor` state
+(read on demand), not its own chat history — accumulated Q&A junk is exactly the disposable
+content this role exists to absorb. To continue an ongoing discussion, the user just keeps
+typing in the pane; re-running this command means "new question".
 
 **If tmux is available**:
 
-- Pane already exists → focus it:
+- Pane already exists (and `pane_current_command` is claude/node — skip a bare shell) →
+  wipe it to a blank slate and focus it:
 
   ```bash
-  tmux select-window -t "$(tmux display-message -p -t '<pane-id>' '#{window_id}')" && tmux select-pane -t '<pane-id>'
+  tmux send-keys -t '<pane-id>' "/clear" Enter && \
+  tmux select-window -t "$(tmux display-message -p -t '<pane-id>' '#{window_id}')" && \
+  tmux select-pane -t '<pane-id>'
   ```
+
+  `/clear` gives the session a new id, which orphans the old binding — but the
+  `CD_ROLE=explainer` env var still lives in that claude process, so SessionStart
+  **auto-rebinds** it: the pane comes back as a fresh CD-E01. (Old `bindings/*.json` are
+  tiny gitignored leftovers — harmless.)
 
 - Otherwise spawn it (one Bash call; gray accent = the non-authoritative side channel):
 
