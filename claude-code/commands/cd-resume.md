@@ -9,15 +9,33 @@ Parked manifest + identity check:
 0. If the two sids above differ, run `/conductor-cc:cd-init` first (the account switch gave
    this session a new id; init re-adopts the registry as master).
 
-1. For each branch in the manifest, pick the resume mode:
+1. For each branch in the manifest, pick the resume mode (cost matters — see step 1b):
    - **Transcript resume** — same `CLAUDE_CONFIG_DIR` as before (e.g. the switch was
      `/login`): the old session transcript still exists, so the branch revives with its full
      conversational context. Spawn command: `claude --resume <old_sid>`
-   - **Fresh + wip** — different config dir (transcripts gone): spawn a new session; its
-     SessionStart injects the brief **and the branch's wip.md**, so it knows where it left
-     off. Spawn command: `CD_BRANCH='CD-NNN' claude '你被恢复了：根据注入的 brief 和 wip 简述你将从哪继续，然后等待用户。'`
-   - Unsure which? Just try transcript resume — a missing transcript fails fast; fall back
-     to fresh + wip.
+   - **Transcript transplant** (EXPERIMENTAL) — different config dir: transcripts are plain
+     account-unbound jsonl files still sitting in the OLD config dir (recorded in parked.md).
+     Copy one over, then resume as above:
+
+     ```bash
+     OLD_CFG="<config dir from parked.md>" && SID="<old_sid>" && \
+     SRC=$(find "$OLD_CFG/projects" -name "$SID.jsonl" 2>/dev/null | head -1) && \
+     DST="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(basename "$(dirname "$SRC")")" && \
+     mkdir -p "$DST" && cp "$SRC" "$DST/" && echo "transplanted $SID"
+     ```
+
+     Then spawn with `claude --resume <old_sid>`. If the find or the resume fails, fall back
+     to fresh + wip — nothing is lost.
+   - **Fresh + wip** — spawn a new session; its SessionStart injects the brief **and the
+     branch's wip.md**, so it knows where it left off. Spawn command:
+     `CD_BRANCH='CD-NNN' claude '你被恢复了：根据注入的 brief 和 wip 简述你将从哪继续，然后等待用户。'`
+
+1b. **Cost guidance** — resuming/transplanting reloads the branch's ENTIRE transcript into
+   the NEW account's rate window; a 200K-token history is a big bite out of the quota you
+   just switched to protect. Default to **fresh + wip for mechanical/implementation
+   branches** (cheap, distilled context) and reserve **transplant/resume for
+   discussion-heavy branches** whose conversational context is genuinely irreplaceable.
+   Ask the user per branch when unclear.
 
 2. Spawn one pane per parked branch (this is `/conductor-cc:cd-enter`'s block with the spawn
    command substituted — run once per branch):

@@ -5,7 +5,7 @@ allowed-tools: ["Bash", "Read", "Write", "Edit"]
 ---
 
 Live state (broadcast targets + bindings):
-!`echo "--- active branches ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  bound_sid=\(.value.bound_session_id // "-")  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry)"; echo "--- tmux panes ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  #{pane_title}  (#{pane_current_command})'; else echo "(not in tmux — relay the persist order through the user)"; fi; echo "--- this master sid ---"; echo "${CLAUDE_SESSION_ID}"`
+!`echo "--- active branches ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  bound_sid=\(.value.bound_session_id // "-")  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry)"; echo "--- tmux panes ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  #{pane_title}  (#{pane_current_command})'; else echo "(not in tmux — relay the persist order through the user)"; fi; echo "--- this master sid ---"; echo "${CLAUDE_SESSION_ID}"; echo "--- config dir (transcripts live here) ---"; echo "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"`
 
 Parking = force everything a future session needs onto disk. Live session contexts either
 die (different `CLAUDE_CONFIG_DIR` next launch) or survive as resumable transcripts (same
@@ -18,7 +18,7 @@ Do this:
    skip panes whose `pane_current_command` is a bare shell):
 
    ```bash
-   tmux send-keys -t "<pane-id>" "限额将至，请立即收尾：把当前状态写到 .conductor/branches/<你的ID>/wip.md（已完成 / 进行中 / 下一步 / 关键决策 / 碰过的文件），然后 git add -A && git commit 你的工作（未完成也提交为 WIP）。完成后停手待命。" Enter
+   tmux send-keys -t "<pane-id>" "限额将至，请立即收尾：把当前状态写到 .conductor/branches/<你的ID>/wip.md，必须覆盖：已完成 / 进行中 / 下一步 / 关键决策 / 已排除的死胡同及原因 / 你读过的关键文件清单 / 与用户达成的口头约定。然后 git add -A && git commit 你的工作（未完成也提交为 WIP）。完成后停手待命。" Enter
    ```
 
 2. **Verify on files, not replies**: poll `ls .conductor/branches/*/wip.md` and
@@ -33,12 +33,14 @@ Do this:
    ```markdown
    # Parked <date> — <reason from $ARGUMENTS>
    Master session id: <this master sid, from above>
+   Config dir at park time: <from above — transcripts live under <it>/projects/>
    ## Active branches at park time
    - CD-NNN — <title> — wave <n> — old_sid: <bound_sid> — wip: .conductor/branches/CD-NNN/wip.md
    ## Resume
    In a fresh session here: /conductor-cc:cd-init then /conductor-cc:cd-resume
    - Same CLAUDE_CONFIG_DIR (switched via /login): transcripts survive → branches resume with full context.
-   - Different CLAUDE_CONFIG_DIR: branches restart fresh; SessionStart injects brief + wip.md.
+   - Different CLAUDE_CONFIG_DIR: transplant the transcript jsonl from the config dir above
+     (cd-resume knows how), or restart fresh — SessionStart injects brief + wip.md.
    ```
 
 5. Tell the user it is now safe to stop: switch account (`/login`, or relaunch with another
