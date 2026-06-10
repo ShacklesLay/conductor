@@ -27,6 +27,9 @@ working history, only its final completion report. Do not do the branch's work h
   ```bash
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "$ARGUMENTS" && \
+  N=$(printf '%s' "$ARGUMENTS" | tr -dc 0-9) && \
+  C=$(echo "117 150 215 183 210 222 109 147" | cut -d' ' -f$(( (10#${N:-0} % 8) + 1 ))) && \
+  tmux select-pane -t "$NP" -P "fg=colour$C" && \
   tmux set -w -t "$NP" pane-border-status top && \
   tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude 'State which branch you are, summarize your brief in 2-3 sentences, then wait for the user.'" Enter
   ```
@@ -44,6 +47,10 @@ working history, only its final completion report. Do not do the branch's work h
   - The pane is **titled with the branch id** and `pane-border-status top` makes the title
     visible as the pane's border label — `/conductor-cc:cd-broadcast` and the exists-check
     above both target panes by title, so don't retitle it.
+  - Each branch pane gets a **deterministic accent color** (default-fg tint via
+    `select-pane -P`, derived from the branch number) — CD-001 is the same color across
+    respawns and restarts, so color works as the branch's visual identity. The master pane
+    stays default-colored: uncolored = the clean control room.
   - With 3+ panes, even the layout: `tmux select-layout -t "$TMUX_PANE" tiled`
   - If the branch needs **file isolation** (it overlaps an in-flight branch's files), create a
     `git worktree` first, use the worktree path for `-c`, and symlink the registry in so hooks
