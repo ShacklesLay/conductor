@@ -34,11 +34,33 @@ typing in the pane; re-running this command means "new question".
 - Otherwise spawn it (one Bash call; gray accent = the non-authoritative side channel):
 
   ```bash
+  # Adaptive layout (same body as /conductor-cc:cd-enter): >4 panes → two-row (master + this
+  # CD-E01 explainer on top, branches evened below); ≤4 → classic even-horizontal columns.
+  cd_relayout() {  # $1 = master/control-room pane ("$TMUX_PANE")
+    local me="$1" win exp btop ww n even
+    win=$(tmux display-message -p -t "$me" '#{window_id}') || return 0
+    if [ "$(tmux list-panes -t "$win" 2>/dev/null | wc -l)" -le 4 ]; then
+      tmux select-layout -t "$win" even-horizontal; return 0
+    fi
+    tmux select-layout -t "$win" main-horizontal            # master (lowest index) → full-width top row
+    exp=$(tmux list-panes -t "$win" -F '#{pane_id}|#{pane_title}' | awk -F'|' 'index($2,"CD-E01"){print $1; exit}')  # substring: claude clobbers the bare title to "[CD-E01]…"
+    if [ -n "$exp" ] && [ "$exp" != "$me" ]; then
+      tmux join-pane -h -s "$exp" -t "$me"                  # explainer beside master → top row = master | CD-E01
+      btop=$(tmux list-panes -t "$win" -F '#{pane_top}' | sort -n | tail -1)   # bottom row = largest pane_top
+      set -- $(tmux list-panes -t "$win" -F '#{pane_top} #{pane_id}' | awk -v b="$btop" '$1==b{print $2}')
+      n=$#; ww=$(tmux display-message -p -t "$win" '#{window_width}')
+      if [ "$n" -gt 1 ]; then
+        even=$(( (ww - (n - 1)) / n ))
+        while [ "$#" -gt 1 ]; do tmux resize-pane -t "$1" -x "$even"; shift; done   # last pane absorbs remainder
+      fi
+    fi
+    return 0
+  }
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "CD-E01" && \
   tmux select-pane -t "$NP" -P "fg=colour245" && \
   tmux set -w -t "$NP" pane-border-status top && \
-  tmux select-layout -t "$TMUX_PANE" even-horizontal && \
+  cd_relayout "$TMUX_PANE" && \
   tmux send-keys -t "$NP" "CD_ROLE=explainer claude 'Greet in the working language of the user: state your role and its boundaries, then wait for questions.'" Enter
   ```
 
