@@ -35,7 +35,10 @@ Parked manifest + identity check:
    just switched to protect. Default to **fresh + wip for mechanical/implementation
    branches** (cheap, distilled context) and reserve **transplant/resume for
    discussion-heavy branches** whose conversational context is genuinely irreplaceable.
-   Ask the user per branch when unclear.
+   Ask the user per branch when unclear. A wip.md whose first line says **auto-distilled
+   by master** is a park-time transcript-tail distillation (lower fidelity than
+   self-reported wip) — that branch is a stronger candidate for transplant/resume, and if
+   revived fresh it should cross-check the wip against its brief before trusting details.
 
 2. Spawn one pane per parked branch (this is `/conductor-cc:cd-enter`'s block with the spawn
    command substituted). Spawn ALL branches in **ONE Bash call** — repeat the block below

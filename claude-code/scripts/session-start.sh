@@ -61,7 +61,7 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
 "
     ctx="${banner}You are Conductor branch ${BRANCH_ID}. Your ONLY context is the brief below. You cannot see the master session or sibling branches. Do not assume access to master history. Decisions you make here are not globally binding until confirmed in the master session. When done, the USER confirms completion, then run /conductor-cc:cd-complete.
 
-Standing discipline: keep .conductor/branches/${BRANCH_ID}/wip.md current as you work — update it at every milestone (a decision made, a dead end ruled out, a step finished), in bullets, recording ONLY what the repo cannot reconstruct (decisions, dead ends + why, verbal agreements with the user, next step). A current wip.md makes parking near-free and survives any crash.
+Standing discipline: keep .conductor/branches/${BRANCH_ID}/wip.md current as you work — update it at every milestone (a decision made, a dead end ruled out, a step finished), in bullets, recording ONLY what the repo cannot reconstruct (decisions, dead ends + why, verbal agreements with the user, next step). A current wip.md makes parking near-free and survives any crash. (Enforced: a Stop hook blocks your turn-end with a reminder when wip.md lags your activity by 30+ minutes — updating immediately while context is warm costs almost nothing.)
 
 === BRANCH BRIEF ===
 ${brief:-（brief missing — ask the master to (re)create it）}${wip:+
