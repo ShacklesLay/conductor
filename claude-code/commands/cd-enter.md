@@ -8,7 +8,7 @@ Brief for `$ARGUMENTS` (this is exactly what the branch session will receive):
 !`cat ".conductor/branches/$ARGUMENTS/brief.md" 2>/dev/null || echo "No brief for $ARGUMENTS — run /conductor-cc:cd-branch first."`
 
 Environment (decides automatic vs manual start):
-!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(tmux list-panes -s -F '#{pane_id} #{pane_title}' | awk -v t="$ARGUMENTS" '$2==t{print $1; exit}')"; if [ -n "$P" ]; then echo "tmux: pane $P is already titled '$ARGUMENTS' — focus it, don't respawn"; else echo "tmux: available, no pane titled '$ARGUMENTS' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(tmux list-panes -s -F '#{pane_id}|#{pane_title}' | awk -F'|' -v b="$ARGUMENTS" '$2==b || index($2,"["b"]"){print $1; exit}')"; if [ -n "$P" ]; then echo "tmux: pane $P is already titled '$ARGUMENTS' — focus it, don't respawn"; else echo "tmux: available, no pane titled '$ARGUMENTS' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 A branch is a **separate session the user drives directly** — the master never sees its
 working history, only its final completion report. Do not do the branch's work here.
@@ -69,7 +69,9 @@ working history, only its final completion report. Do not do the branch's work h
     keeps running beside it.
   - The pane is **titled with the branch id** and `pane-border-status top` makes the title
     visible as the pane's border label — `/conductor-cc:cd-broadcast` and the exists-check
-    above both target panes by title, so don't retitle it.
+    above both target panes by title, so don't retitle it manually. (claude itself rewrites
+    the title to a decorated `… [CD-NNN][…] …` form once running; the matchers accept both
+    the bare id and that decorated form, but a manual title without the id breaks targeting.)
   - Each branch pane gets a **deterministic accent color** (default-fg tint via
     `select-pane -P`, derived from the branch number) — CD-001 is the same color across
     respawns and restarts, so color works as the branch's visual identity. The master pane

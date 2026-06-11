@@ -16,8 +16,11 @@ Confirm outcomes through files (e.g. completion-reports appearing), not through 
 Do this:
 
 1. Resolve targets: the explicitly listed `CD-NNN` ids, or every `active` branch for
-   `--all-active`. A target is sendable only if a pane whose **title** equals the branch id
-   exists (see the pane list above — `/conductor-cc:cd-enter` titles panes on spawn).
+   `--all-active`. A target is sendable only if a pane whose **title** matches the branch id
+   exists (see the pane list above — `/conductor-cc:cd-enter` titles panes on spawn). Match
+   BOTH title forms: the bare id `CD-NNN` (just-spawned) AND the decorated
+   `… [CD-NNN][…] …` (claude rewrites the pane title once it is running — for an active
+   branch this is the normal case, so an equality check would silently miss it).
 2. **Safety check each pane before sending** — only send if it is actually running a claude
    session (`pane_current_command` is `claude` or `node`). If it shows a bare shell
    (`bash`/`zsh`), the branch exited: sending would execute the text **as a shell command** —

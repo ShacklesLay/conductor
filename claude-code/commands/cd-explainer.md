@@ -4,7 +4,7 @@ allowed-tools: ["Bash", "Read"]
 ---
 
 Environment:
-!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(tmux list-panes -s -F '#{pane_id} #{pane_title}' | awk '$2=="CD-E01"{print $1; exit}')"; if [ -n "$P" ]; then echo "tmux: pane $P is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(tmux list-panes -s -F '#{pane_id}|#{pane_title}' | awk -F'|' 'index($2,"CD-E01"){print $1; exit}')"; if [ -n "$P" ]; then echo "tmux: pane $P is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 The explainer is the project's **one fixed sidecar** for questions, tutorials, and long
 explanations: context-rich, deliberately dirty, **non-authoritative — its output never merges
