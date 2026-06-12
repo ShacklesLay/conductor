@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "conductor-cc",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Context-hygiene and branch-orchestration for long-running work. Keeps the master session clean; quarantines raw content in separate branch sessions and read-firewall subagents; enforces the protocol with hooks instead of relying on the model to comply.",
   "author": {
     "name": "Conductor"

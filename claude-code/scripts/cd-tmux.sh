@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Shared tmux helpers for conductor-cc command files.
+#
+# WHY THIS EXISTS: slash-command argument substitution rewrites $1/$2/…/$9 (and
+# $ARGUMENTS) inside a command body BEFORE bash ever sees it. Inline awk like
+# `awk '$2==b'` or a helper `cd_relayout(){ local me="$1"; … }` therefore has its
+# field refs / positional args silently clobbered (→ `awk '==b'` syntax errors,
+# → "pane: none" misjudgments, → broken layout). Moving the logic into a real
+# script makes $1/$2 ordinary bash positionals again, immune to that rewrite.
+# Command files call this; they keep only $ARGUMENTS / $TMUX_PANE substitutions.
+set -uo pipefail
+
+sub="${1:-}"; [ "$#" -gt 0 ] && shift
+
+case "$sub" in
+  find-pane)
+    # find-pane <branch-id> -> prints "<pane_id>|<pane_current_command>" for the
+    # pane whose title is exactly <branch-id> OR contains "[<branch-id>]" (claude
+    # rewrites a bare title to the decorated "[CD-NNN]…" form once running).
+    # Prints nothing on no match / off-tmux.
+    b="${1:-}"; [ -n "$b" ] || exit 0
+    [ -n "${TMUX:-}" ] || exit 0
+    while IFS='|' read -r pid cur title; do
+      case "$title" in
+        "$b"|*"[$b]"*) printf '%s|%s\n' "$pid" "$cur"; exit 0 ;;
+      esac
+    done < <(tmux list-panes -s -F '#{pane_id}|#{pane_current_command}|#{pane_title}' 2>/dev/null)
+    exit 0
+    ;;
+  relayout)
+    # relayout <master-pane> -> adaptive layout. >4 panes in the window => two-row
+    # (master + CD-E01 explainer top, branch panes evened across bottom); <=4 =>
+    # even-horizontal columns. No-op off-tmux / on resolution failure.
+    me="${1:-}"; [ -n "$me" ] || exit 0
+    [ -n "${TMUX:-}" ] || exit 0
+    win=$(tmux display-message -p -t "$me" '#{window_id}' 2>/dev/null) || exit 0
+    if [ "$(tmux list-panes -t "$win" 2>/dev/null | wc -l)" -le 4 ]; then
+      tmux select-layout -t "$win" even-horizontal 2>/dev/null; exit 0
+    fi
+    tmux select-layout -t "$win" main-horizontal 2>/dev/null
+    exp=""
+    while IFS='|' read -r pid title; do
+      case "$title" in *CD-E01*) exp="$pid"; break ;; esac
+    done < <(tmux list-panes -t "$win" -F '#{pane_id}|#{pane_title}' 2>/dev/null)
+    if [ -n "$exp" ] && [ "$exp" != "$me" ]; then
+      tmux join-pane -h -s "$exp" -t "$me" 2>/dev/null
+      btop=$(tmux list-panes -t "$win" -F '#{pane_top}' 2>/dev/null | sort -n | tail -1)
+      bottom=()
+      while IFS= read -r pid; do [ -n "$pid" ] && bottom+=("$pid"); done \
+        < <(tmux list-panes -t "$win" -f "#{==:#{pane_top},$btop}" -F '#{pane_id}' 2>/dev/null)
+      n=${#bottom[@]}
+      ww=$(tmux display-message -p -t "$win" '#{window_width}' 2>/dev/null)
+      if [ "$n" -gt 1 ] && [ -n "$ww" ]; then
+        even=$(( (ww - (n - 1)) / n ))
+        i=0
+        while [ "$i" -lt $(( n - 1 )) ]; do
+          tmux resize-pane -t "${bottom[$i]}" -x "$even" 2>/dev/null
+          i=$(( i + 1 ))
+        done
+      fi
+    fi
+    exit 0
+    ;;
+  *)
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>}" >&2
+    exit 2
+    ;;
+esac

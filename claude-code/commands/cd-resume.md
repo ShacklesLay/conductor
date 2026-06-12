@@ -46,31 +46,13 @@ Parked manifest + identity check:
    the whole master context):
 
    ```bash
-   # Define the adaptive-layout helper ONCE (same body as /conductor-cc:cd-enter). It relayouts
-   # the whole window each call; the call after the LAST branch is the one that decides the final
-   # shape — >4 panes → two-row (master + CD-E01 explainer on top, branches evened below; resume
-   # respawns no explainer, so it degrades to master full-width top), ≤4 → even-horizontal.
-   cd_relayout() {  # $1 = master/control-room pane ("$TMUX_PANE")
-     local me="$1" win exp btop ww n even
-     win=$(tmux display-message -p -t "$me" '#{window_id}') || return 0
-     if [ "$(tmux list-panes -t "$win" 2>/dev/null | wc -l)" -le 4 ]; then
-       tmux select-layout -t "$win" even-horizontal; return 0
-     fi
-     tmux select-layout -t "$win" main-horizontal
-     exp=$(tmux list-panes -t "$win" -F '#{pane_id}|#{pane_title}' | awk -F'|' 'index($2,"CD-E01"){print $1; exit}')  # substring: claude clobbers the bare title to "[CD-E01]…"
-     if [ -n "$exp" ] && [ "$exp" != "$me" ]; then
-       tmux join-pane -h -s "$exp" -t "$me"
-       btop=$(tmux list-panes -t "$win" -F '#{pane_top}' | sort -n | tail -1)
-       set -- $(tmux list-panes -t "$win" -F '#{pane_top} #{pane_id}' | awk -v b="$btop" '$1==b{print $2}')
-       n=$#; ww=$(tmux display-message -p -t "$win" '#{window_width}')
-       if [ "$n" -gt 1 ]; then
-         even=$(( (ww - (n - 1)) / n ))
-         while [ "$#" -gt 1 ]; do tmux resize-pane -t "$1" -x "$even"; shift; done
-       fi
-     fi
-     return 0
-   }
-   # --- then, per parked branch (repeat this block, &&-joined, in the SAME Bash call): ---
+   # Adaptive layout via the shared script (slash-command $1/$2 substitution would clobber an
+   # inline awk/function, so the logic lives in scripts/cd-tmux.sh). It relayouts the whole window
+   # each call; the call after the LAST branch decides the final shape — >4 panes → two-row
+   # (master + CD-E01 explainer on top, branches evened below; resume respawns no explainer → it
+   # degrades to master full-width top), ≤4 → even-horizontal. The script always exits 0, so it is
+   # safe inside the &&-chain below.
+   # --- per parked branch (repeat this block, &&-joined, in the SAME Bash call): ---
    B="CD-NNN" && \
    NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root>") && \
    tmux select-pane -t "$NP" -T "$B" && \
@@ -78,7 +60,7 @@ Parked manifest + identity check:
    C=$(echo "117 150 215 183 210 222 109 147" | cut -d' ' -f$(( (10#${N:-0} % 8) + 1 ))) && \
    tmux select-pane -t "$NP" -P "fg=colour$C" && \
    tmux set -w -t "$NP" pane-border-status top && \
-   cd_relayout "$TMUX_PANE" && \
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" relayout "$TMUX_PANE" && \
    tmux send-keys -t "$NP" "<SPAWN COMMAND from step 1>" Enter
    ```
 

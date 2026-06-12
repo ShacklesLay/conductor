@@ -8,7 +8,7 @@ Brief for `$ARGUMENTS` (this is exactly what the branch session will receive):
 !`cat ".conductor/branches/$ARGUMENTS/brief.md" 2>/dev/null || echo "No brief for $ARGUMENTS — run /conductor-cc:cd-branch first."`
 
 Environment (decides automatic vs manual start):
-!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(tmux list-panes -s -F '#{pane_id}|#{pane_title}' | awk -F'|' -v b="$ARGUMENTS" '$2==b || index($2,"["b"]"){print $1; exit}')"; if [ -n "$P" ]; then echo "tmux: pane $P is already titled '$ARGUMENTS' — focus it, don't respawn"; else echo "tmux: available, no pane titled '$ARGUMENTS' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$ARGUMENTS" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already titled '$ARGUMENTS' — focus it, don't respawn"; else echo "tmux: available, no pane titled '$ARGUMENTS' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 A branch is a **separate session the user drives directly** — the master never sees its
 working history, only its final completion report. Do not do the branch's work here.
@@ -25,35 +25,17 @@ working history, only its final completion report. Do not do the branch's work h
   live as sibling panes beside the master, side by side:
 
   ```bash
-  # Adaptive layout (see Notes): >4 panes in the window → two-row (low-traffic master + CD-E01
-  # explainer on top, branch panes evened across the bottom); ≤4 → classic even-horizontal cols.
-  cd_relayout() {  # $1 = master/control-room pane ("$TMUX_PANE"). Identical body in cd-resume/cd-explainer.
-    local me="$1" win exp btop ww n even
-    win=$(tmux display-message -p -t "$me" '#{window_id}') || return 0
-    if [ "$(tmux list-panes -t "$win" 2>/dev/null | wc -l)" -le 4 ]; then
-      tmux select-layout -t "$win" even-horizontal; return 0
-    fi
-    tmux select-layout -t "$win" main-horizontal            # master (lowest index) → full-width top row
-    exp=$(tmux list-panes -t "$win" -F '#{pane_id}|#{pane_title}' | awk -F'|' 'index($2,"CD-E01"){print $1; exit}')  # substring: claude clobbers the bare title to "[CD-E01]…"
-    if [ -n "$exp" ] && [ "$exp" != "$me" ]; then
-      tmux join-pane -h -s "$exp" -t "$me"                  # explainer beside master → top row = master | CD-E01
-      btop=$(tmux list-panes -t "$win" -F '#{pane_top}' | sort -n | tail -1)   # bottom row = largest pane_top
-      set -- $(tmux list-panes -t "$win" -F '#{pane_top} #{pane_id}' | awk -v b="$btop" '$1==b{print $2}')
-      n=$#; ww=$(tmux display-message -p -t "$win" '#{window_width}')
-      if [ "$n" -gt 1 ]; then
-        even=$(( (ww - (n - 1)) / n ))
-        while [ "$#" -gt 1 ]; do tmux resize-pane -t "$1" -x "$even"; shift; done   # last pane absorbs remainder
-      fi
-    fi
-    return 0
-  }
+  # Adaptive layout: >4 panes → two-row (master + CD-E01 explainer top, branches evened bottom);
+  # ≤4 → even-horizontal. Logic lives in the shared script (slash-command $1/$2 substitution
+  # would clobber an inline awk/function), run as a SEPARATE statement so a layout hiccup never
+  # blocks the spawn.
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "$ARGUMENTS" && \
   N=$(printf '%s' "$ARGUMENTS" | tr -dc 0-9) && \
   C=$(echo "117 150 215 183 210 222 109 147" | cut -d' ' -f$(( (10#${N:-0} % 8) + 1 ))) && \
   tmux select-pane -t "$NP" -P "fg=colour$C" && \
-  tmux set -w -t "$NP" pane-border-status top && \
-  cd_relayout "$TMUX_PANE" && \
+  tmux set -w -t "$NP" pane-border-status top
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
   tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude 'Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'" Enter
   ```
 

@@ -23,10 +23,9 @@ Steps (do not read the branch's working history or files — only the report abo
    # Gracefully retire the pane (tmux only). Same pane-by-title + claude/node guard as
    # /conductor-cc:cd-broadcast — never target a pane by index, never touch a bare shell.
    if [ -n "$TMUX" ]; then
-     # Match the branch pane by title: exact "CD-NNN" (just-spawned) OR decorated "[CD-NNN]…"
-     # (claude rewrites the pane title to the conductor form once it is running).
-     line=$(tmux list-panes -s -F '#{pane_id}|#{pane_title}|#{pane_current_command}' 2>/dev/null \
-       | awk -F'|' -v b="$B" '$2==b || index($2,"["b"]"){print; exit}')
+     # Match the branch pane by title via the shared script (exact "CD-NNN" or decorated
+     # "[CD-NNN]…"). NOT inline awk — slash-command $1/$2 substitution clobbers awk fields.
+     line=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B")
      pid=${line%%|*}; cmd=${line##*|}
      if [ -z "$pid" ]; then
        echo "no pane titled $B — nothing to retire"
