@@ -1,5 +1,5 @@
 ---
-description: Park the whole Conductor workspace before a rate-limit / account switch — zero-broadcast by default: mechanical WIP commits, master distills stale wip from transcript tails, a resume manifest lands on disk. Master only.
+description: "Park the whole Conductor workspace before a rate-limit / account switch — zero-broadcast by default: mechanical WIP commits, master distills stale wip from transcript tails, a resume manifest lands on disk. Master only."
 argument-hint: "[reason]"
 allowed-tools: ["Bash", "Read", "Write", "Edit"]
 ---
