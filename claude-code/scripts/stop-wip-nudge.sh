@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
-# Stop hook: when a BRANCH session finishes a turn and its wip.md lags the
-# transcript by more than the staleness threshold, block the stop once so the
-# model updates wip.md while the prompt cache is still warm (incremental cost
+# Stop hook: when a BRANCH session finishes a turn and has accumulated enough
+# UN-CHECKPOINTED WORK since wip.md was last updated, block the stop once so the
+# model refreshes wip.md while the prompt cache is still warm (incremental cost
 # only). This is what makes parking near-free: by park time wip is never more
-# than one threshold-window stale, so /conductor-cc:cd-park needs no broadcast.
+# than one work-window behind, so /conductor-cc:cd-park needs no broadcast.
+#
+# Staleness is measured by WORK DONE, not wall-clock age. We snapshot the
+# transcript byte-offset at each wip.md update (the checkpoint baseline) and
+# count tool_use events appended since. Idle time (the user being away) appends
+# nothing to the transcript, so it can never trigger a nudge — this is the
+# whole point: interactions with a branch are not always timely, and a wip.md
+# that already reflects all real work must not be re-nudged just because hours
+# of wall-clock passed before the next message.
+#
 # Never blocks on internal errors (golden rule).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$SCRIPT_DIR/lib.sh"
 
-STALE_AFTER=1800   # wip.md lagging transcript by more than this (s) => stale
-NUDGE_COOLDOWN=1800 # do not re-nudge the same branch more often than this (s)
+MIN_UNSAVED_ACTIONS=20 # tool_use events since last wip.md update => stale
+NUDGE_COOLDOWN=1800    # do not re-nudge the same branch more often than this (s)
 
 [ "$ROLE" = "branch" ] || exit 0
 [ -n "$BRANCH_ID" ] || exit 0
@@ -26,26 +35,54 @@ transcript="$(cd_json '.transcript_path')"
 bdir="$CD_DIR/branches/$BRANCH_ID"
 [ -d "$bdir" ] || exit 0
 wip="$bdir/wip.md"
+ckpt="$bdir/.wip-checkpoint" # "<wip_mtime> <transcript_byte_offset>" at last checkpoint
 stamp="$bdir/.wip-nudge-ts"
 
 now="$(date +%s)" || exit 0
-t_mtime="$(stat -c %Y "$transcript" 2>/dev/null || stat -f %m "$transcript" 2>/dev/null)" || exit 0
+cur_size="$(stat -c %s "$transcript" 2>/dev/null || stat -f %z "$transcript" 2>/dev/null || echo 0)"
 w_mtime=0
 [ -f "$wip" ] && w_mtime="$(stat -c %Y "$wip" 2>/dev/null || stat -f %m "$wip" 2>/dev/null || echo 0)"
 
-# Fresh enough — nothing to do.
-[ $(( t_mtime - w_mtime )) -le "$STALE_AFTER" ] && exit 0
+# Load the checkpoint baseline recorded the last time we saw this wip.md mtime.
+saved_wmtime=0; saved_off=0
+if [ -f "$ckpt" ]; then
+  read -r saved_wmtime saved_off _ < "$ckpt" 2>/dev/null || true
+fi
+case "$saved_wmtime" in ''|*[!0-9]*) saved_wmtime=0 ;; esac
+case "$saved_off"    in ''|*[!0-9]*) saved_off=0 ;; esac
+case "$cur_size"     in ''|*[!0-9]*) cur_size=0 ;; esac
 
-# Cooldown: only nudge once per window even if the model ignores us.
+# Rebase the baseline whenever wip.md was (re)written, or the transcript rotated/
+# shrank. In all these cases there is, by definition, no un-checkpointed work to
+# nudge about — record the new offset and stop. (First run for a branch lands
+# here too: it just establishes the baseline, never nudges.)
+if [ "$w_mtime" != "$saved_wmtime" ] || [ "$cur_size" -lt "$saved_off" ]; then
+  printf '%s %s\n' "$w_mtime" "$cur_size" > "$ckpt" 2>/dev/null || true
+  exit 0
+fi
+
+# wip.md unchanged since the baseline: count tool_use events appended since.
+# Parse ONLY the un-checkpointed tail (cheap; bounded by un-saved work, not the
+# whole transcript). fromjson? skips any partial/garbage line defensively.
+n="$(tail -c +$(( saved_off + 1 )) "$transcript" 2>/dev/null \
+  | jq -rR 'fromjson? | select(.type=="assistant") | .message.content[]? | select(.type=="tool_use") | 1' 2>/dev/null \
+  | wc -l | tr -d ' ')"
+case "$n" in ''|*[!0-9]*) n=0 ;; esac
+
+# Not enough un-checkpointed work yet — nothing to do.
+[ "$n" -lt "$MIN_UNSAVED_ACTIONS" ] && exit 0
+
+# Cooldown: only nudge once per window even if the model ignores us (it may keep
+# working without updating wip.md, which leaves the baseline unchanged).
 if [ -f "$stamp" ]; then
   s_mtime="$(stat -c %Y "$stamp" 2>/dev/null || stat -f %m "$stamp" 2>/dev/null || echo 0)"
   [ $(( now - s_mtime )) -le "$NUDGE_COOLDOWN" ] && exit 0
 fi
 touch "$stamp" 2>/dev/null || true
 
-reason="Conductor: ${BRANCH_ID} 的 wip.md 已落后会话活动超过 $(( STALE_AFTER / 60 )) 分钟。趁上下文还热，现在就更新 .conductor/branches/${BRANCH_ID}/wip.md —— bullet 体、全文 ≤40 行，只记 repo 找不回来的东西（git log 能查到的不要写）：进行中 / 下一步 / 关键决策 / 已排除的死胡同及原因 / 与用户达成的口头约定。写完即停，不要做其他事。"
+reason="Conductor: ${BRANCH_ID} 自上次 wip.md 更新以来已积累 ${n}+ 个未落盘的操作。趁上下文还热，现在就更新 .conductor/branches/${BRANCH_ID}/wip.md —— bullet 体、全文 ≤40 行，只记 repo 找不回来的东西（git log 能查到的不要写）：进行中 / 下一步 / 关键决策 / 已排除的死胡同及原因 / 与用户达成的口头约定。写完即停，不要做其他事。"
 
 jq -nc --arg r "$reason" '{decision:"block", reason:$r}' 2>/dev/null \
-  || printf '{"decision":"block","reason":"Conductor: update your wip.md now (it is stale), then stop."}'
+  || printf '{"decision":"block","reason":"Conductor: update your wip.md now (work has accrued since the last update), then stop."}'
 
 exit 0
