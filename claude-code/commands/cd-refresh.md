@@ -4,7 +4,7 @@ argument-hint: "<branch-id>"
 allowed-tools: ["Read", "Bash"]
 ---
 
-Refresh target: `$ARGUMENTS` — reset its context by reseeding a **fresh** session from `brief.md` + `wip.md`, dropping the accumulated transcript. Run this **from the master**. Unlike `/conductor-cc:cd-park` (whole control room), this resets ONE branch while every other branch keeps running.
+Refresh target: `$ARGUMENTS` — reset its context by reseeding a **fresh** session from `brief.md` + `wip.md`, dropping the accumulated transcript. Run this **from the master**. This resets ONE branch while every other branch keeps running.
 
 State of `$ARGUMENTS` right now (brief exists? pane running? wip age?):
 !`B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"; if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; if [ -f "$D/wip.md" ]; then echo "wip.md: present ($(wc -l < "$D/wip.md") lines, mtime $(date -r "$D/wip.md" '+%H:%M:%S' 2>/dev/null))"; else echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; fi; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "pane: ${P%%|*} running '${P##*|}'"; else echo "pane: none titled $B (not currently open — respawn will use on-disk wip.md as-is)"; fi; fi`
@@ -58,7 +58,7 @@ B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"
 old_sid="$(jq -r --arg b "$B" '.branches[$b].bound_session_id // empty' .conductor/registry.json 2>/dev/null || true)"
 [ -n "$old_sid" ] && rm -f ".conductor/bindings/$old_sid.json"
 # Reset stop-nudge bookkeeping (references the OLD transcript) + sentinel. KEEP wip.md + brief.md.
-rm -f "$D/.wip-checkpoint" "$D/.wip-nudge-ts" "$D/parked.ok" "$D/refresh.ok"
+rm -f "$D/.wip-checkpoint" "$D/.wip-nudge-ts" "$D/refresh.ok"
 # Gracefully retire the pane.
 P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B")"
 pid="${P%%|*}"; cmd="${P##*|}"

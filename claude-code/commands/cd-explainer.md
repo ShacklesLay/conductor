@@ -55,6 +55,6 @@ Notes:
 - The explainer may read across `.conductor/` state to answer (label source authority when it
   matters: snapshot/today-view = confirmed, briefs = intended, reports = reviewed, raw branch
   history = unconfirmed).
-- It is disposable by design: `/conductor-cc:cd-park` does not include it (nothing to merge,
-  nothing to lose). If a tutorial-grade answer turns out to matter for the project, the USER
+- It is disposable by design: nothing to merge, nothing to lose — a context-refresh or respawn
+  simply drops it. If a tutorial-grade answer turns out to matter for the project, the USER
   carries it to the master as a proposed decision — the explainer never pushes.

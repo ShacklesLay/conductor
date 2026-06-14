@@ -13,13 +13,13 @@ Steps (do not read the branch's working history or files — only the report abo
 3. **If APPROVED:** append the report's **Suggested Merge Note** to `.conductor/master-snapshot.md` (compress further and normalize terminology). The merge-gate hook allows this edit only because `report.approved` now exists. Surface any **Proposed Global Decisions** to the user for explicit confirmation before treating them as binding.
 4. Editing the snapshot auto-flips the branch to `merged` and clears the lock. Confirm the Today View with `/conductor-cc:cd-status`.
 5. **Retire the merged branch (graceful; tmux pane cleanup is a no-op off-tmux).** The branch is
-   now folded in, so close its orphan session/pane and clear its park signals. Run as ONE Bash call:
+   now folded in, so close its orphan session/pane and clear its leftover session state. Run as ONE Bash call:
 
    ```bash
    B="$ARGUMENTS"
-   # Clear park signals regardless of tmux: a merged fresh+wip branch must not reinject its
-   # brief/wip on the next /conductor-cc:cd-resume.
-   rm -f ".conductor/branches/$B/wip.md" ".conductor/branches/$B/parked.ok"
+   # Clear leftover state regardless of tmux: a merged branch must not reinject its
+   # brief/wip on the next /conductor-cc:cd-enter or cd-refresh.
+   rm -f ".conductor/branches/$B/wip.md" ".conductor/branches/$B/refresh.ok"
    # Gracefully retire the pane (tmux only). Same pane-by-title + claude/node guard as
    # /conductor-cc:cd-broadcast — never target a pane by index, never touch a bare shell.
    if [ -n "$TMUX" ]; then

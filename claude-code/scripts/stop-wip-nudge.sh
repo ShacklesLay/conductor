@@ -2,8 +2,10 @@
 # Stop hook: when a BRANCH session finishes a turn and has accumulated enough
 # UN-CHECKPOINTED WORK since wip.md was last updated, block the stop once so the
 # model refreshes wip.md while the prompt cache is still warm (incremental cost
-# only). This is what makes parking near-free: by park time wip is never more
-# than one work-window behind, so /conductor-cc:cd-park needs no broadcast.
+# only). This is what makes a context-refresh near-free: wip is never more than
+# one work-window behind, so a respawn (cd-refresh, or a fresh cd-enter reseed)
+# recovers full working state from wip alone — and a crash or rate-limit cutoff
+# costs at most that one un-checkpointed window.
 #
 # Staleness is measured by WORK DONE, not wall-clock age. We snapshot the
 # transcript byte-offset at each wip.md update (the checkpoint baseline) and

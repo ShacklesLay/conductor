@@ -23,8 +23,8 @@
 | --- | --- | --- |
 | `planned` | 主 session 建议创建，用户尚未确认 | create brief / cancel |
 | `brief_ready` | brief 已生成，thread 尚未创建 | create thread / revise brief |
-| `active` | 用户可进入交互 | block / park / suggest completion |
-| `blocked` | 等待主干决策、用户输入、外部输入或其他分支 | resume / cancel |
+| `active` | 用户可进入交互 | block / suggest completion |
+| `blocked` | 等待主干决策、用户输入、外部输入或其他分支 | unblock / cancel |
 | `completion_suggested` | 分支认为可以完成，等待用户确认 | confirm / continue |
 | `report_ready` | 用户确认完成，completion report 已生成 | request merge / archive |
 | `merge_pending` | 主 session 等待用户决定是否并入 | merge / reject / defer |
@@ -32,7 +32,7 @@
 | `rejected` | 用户选择不并入 | archive |
 | `archived` | 不再活跃展示 | reopen |
 
-默认 active interactive branch 上限为 2。固定 explainer sidecar 和可选 dispatch session 不计入该上限。创建第 3 个 active branch 前，应建议用户先 park、完成或归档一个现有分支。
+默认 active interactive branch 上限为 2。固定 explainer sidecar 和可选 dispatch session 不计入该上限。创建第 3 个 active branch 前，应建议用户先完成或归档一个现有分支。
 
 ## Session 命名与调度室
 

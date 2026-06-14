@@ -1,21 +1,28 @@
 ---
-description: Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available.
-argument-hint: "<branch-id>"
+description: Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional second arg runs the pane under another account's CLAUDE_CONFIG_DIR.
+argument-hint: "<branch-id> [account-config-dir]"
 allowed-tools: ["Read", "Bash"]
 ---
 
-Brief for `$ARGUMENTS` (this is exactly what the branch session will receive):
-!`cat ".conductor/branches/$ARGUMENTS/brief.md" 2>/dev/null || echo "No brief for $ARGUMENTS — run /conductor-cc:cd-branch first."`
+Brief for the branch (this is exactly what the branch session will receive):
+!`A='$ARGUMENTS'; B="${A%% *}"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /conductor-cc:cd-branch first."`
 
-Environment (decides automatic vs manual start):
-!`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$ARGUMENTS" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already titled '$ARGUMENTS' — focus it, don't respawn"; else echo "tmux: available, no pane titled '$ARGUMENTS' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+Environment (decides automatic vs manual start; validates the optional account dir):
+!`A='$ARGUMENTS'; B="${A%% *}"; ACCT="${A#"$B"}"; ACCT="${ACCT# }"; echo "project-root: $PWD"; echo "branch: $B"; if [ -n "$ACCT" ]; then if [ -d "$ACCT" ] && grep -qs '"conductor-cc@conductor-local"[[:space:]]*:[[:space:]]*true' "$ACCT/settings.json"; then echo "account: $ACCT — conductor-cc enabled ✓ (pane gets SessionStart auto-bind + read-firewall)"; else echo "account: $ACCT — ⚠ conductor-cc NOT confirmed enabled here. The pane would spawn WITHOUT auto-bind/read-firewall. Fix the precondition first (see Notes: symlink this dir's plugins+hooks to a shared dir that has conductor-cc, or enable it here), or re-run without the account arg."; fi; else echo "account: (master's own CLAUDE_CONFIG_DIR)"; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already titled '$B' — focus it, don't respawn (its account is fixed at spawn; re-entering does not switch it)"; else echo "tmux: available, no pane titled '$B' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 A branch is a **separate session the user drives directly** — the master never sees its
 working history, only its final completion report. Do not do the branch's work here.
 
+**Optional multi-account:** pass a second arg = another account's `CLAUDE_CONFIG_DIR` (e.g.
+`/conductor-cc:cd-enter CD-017 /path/to/config-A`) to run that pane under a different
+subscription. Different panes can run different accounts to spread quota. **Precondition
+(validated in Environment above):** that config dir MUST have the `conductor-cc` plugin + hooks
+enabled, or the pane gets no SessionStart auto-bind and no read-firewall. If Environment flagged
+it ⚠, fix the precondition before spawning (see Notes).
+
 **If tmux is available** (per Environment above), open the branch session yourself:
 
-- Pane already exists → just focus it:
+- Pane already exists → just focus it (account stays whatever it spawned with):
 
   ```bash
   tmux select-window -t "$(tmux display-message -p -t '<pane-id>' '#{window_id}')" && tmux select-pane -t '<pane-id>'
@@ -28,15 +35,16 @@ working history, only its final completion report. Do not do the branch's work h
   # Adaptive layout: >4 panes → two-row (master + CD-E01 explainer top, branches evened bottom);
   # ≤4 → even-horizontal. Logic lives in the shared script (slash-command $1/$2 substitution
   # would clobber an inline awk/function), run as a SEPARATE statement so a layout hiccup never
-  # blocks the spawn.
+  # blocks the spawn. B = branch id, ACCT = optional account config dir (parsed from $ARGUMENTS).
+  A='$ARGUMENTS'; B="${A%% *}"; ACCT="${A#"$B"}"; ACCT="${ACCT# }"
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
-  tmux select-pane -t "$NP" -T "$ARGUMENTS" && \
-  N=$(printf '%s' "$ARGUMENTS" | tr -dc 0-9) && \
+  tmux select-pane -t "$NP" -T "$B" && \
+  N=$(printf '%s' "$B" | tr -dc 0-9) && \
   C=$(echo "117 150 215 183 210 222 109 147" | cut -d' ' -f$(( (10#${N:-0} % 8) + 1 ))) && \
   tmux select-pane -t "$NP" -P "fg=colour$C" && \
   tmux set -w -t "$NP" pane-border-status top
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
-  tmux send-keys -t "$NP" "CD_BRANCH='$ARGUMENTS' claude 'Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'" Enter
+  tmux send-keys -t "$NP" "CD_BRANCH='$B'${ACCT:+ CLAUDE_CONFIG_DIR='$ACCT'} claude 'Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'" Enter
   ```
 
   Notes:
@@ -46,7 +54,16 @@ working history, only its final completion report. Do not do the branch's work h
     brief (invisibly — SessionStart context does not render in the UI) and **renames the
     session to the branch's stable title**. The initial prompt makes the branch introduce
     itself, so the user gets visible confirmation the binding worked. If that intro does NOT
-    mention `$ARGUMENTS`, the auto-bind failed — type `/conductor-cc:cd-bind $ARGUMENTS` there.
+    mention the branch id, the auto-bind failed — type `/conductor-cc:cd-bind <branch-id>` there.
+  - **Multi-account (`CLAUDE_CONFIG_DIR`):** when an account dir is passed it is prefixed onto the
+    spawn so the pane runs as that account — directly using another subscription, no park/switch/
+    resume dance, and several panes can run on different accounts at once to spread quota. The
+    SessionStart auto-bind + read-firewall hooks only fire if that config dir **also has
+    `conductor-cc` installed and enabled** (Environment validates this). Recommended setup: point
+    each account's `plugins/` and `hooks/` at one shared dir (`ln -s ../shared/plugins <cfg>/plugins`,
+    same for `hooks`) so every account shares one conductor install — then any config dir satisfies
+    the precondition automatically. Without the account arg the pane inherits the master's own
+    `CLAUDE_CONFIG_DIR`.
   - The new pane takes focus (deliberate — the user asked to *enter* the branch); the master
     keeps running beside it.
   - The pane is **titled with the branch id** and `pane-border-status top` makes the title
@@ -70,10 +87,12 @@ working history, only its final completion report. Do not do the branch's work h
 
 **Without tmux**, tell the user:
 
-1. Open a new terminal tab/window in this project directory and run `claude`.
-2. In that new session, run: `/conductor-cc:cd-bind $ARGUMENTS`
-   - This binds the session to `$ARGUMENTS`; its SessionStart will then inject **only** the brief above, and the read-firewall will not apply (a branch is allowed to be dirty).
+1. Open a new terminal tab/window in this project directory. To run under another account, export
+   its config dir first: `export CLAUDE_CONFIG_DIR=/path/to/config-A` (that dir must have
+   `conductor-cc` enabled — see the multi-account note above). Then run `claude`.
+2. In that new session, run: `/conductor-cc:cd-bind <branch-id>`
+   - This binds the session to the branch; its SessionStart will then inject **only** the brief above, and the read-firewall will not apply (a branch is allowed to be dirty).
 
 Either way: the work happens there, interactively. When the user confirms it's done, they run
-`/conductor-cc:cd-complete` in the branch session, then `/conductor-cc:cd-merge $ARGUMENTS`
+`/conductor-cc:cd-complete` in the branch session, then `/conductor-cc:cd-merge <branch-id>`
 back here in the master.

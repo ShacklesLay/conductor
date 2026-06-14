@@ -74,7 +74,7 @@ Output: completion-report.md
 Return to master when: branch output is ready and the user confirms completion
 ```
 
-After creating, blocking, completing, merging, parking, or archiving a session, refresh a compact Today View in the master session:
+After creating, blocking, completing, merging, or archiving a session, refresh a compact Today View in the master session:
 
 ```text
 Active now:
@@ -113,7 +113,7 @@ Do not open the dispatch session by default. Suggest opening `[CD-DISPATCH][rout
 The dispatch session is isolated from the master session. It may discuss:
 
 - which sessions should exist
-- which branches should be planned, opened, parked, blocked, or archived
+- which branches should be planned, opened, blocked, or archived
 - which work can run in parallel and which must be serial
 - branch titles, roles, expected outputs, and completion criteria
 - active-session budget
@@ -163,8 +163,8 @@ Use these stable states:
 | --- | --- | --- |
 | `planned` | Suggested by master, not confirmed | create brief or cancel |
 | `brief_ready` | Branch brief exists, thread not created | create thread or revise brief |
-| `active` | User can enter and interact | block, park, or suggest completion |
-| `blocked` | Waiting on master, user, external input, or another branch | resume or cancel |
+| `active` | User can enter and interact | block or suggest completion |
+| `blocked` | Waiting on master, user, external input, or another branch | unblock or cancel |
 | `completion_suggested` | Branch thinks it may be done | user confirms completion or continues |
 | `report_ready` | User confirmed completion and report exists | request merge or archive |
 | `merge_pending` | Master asks whether to merge report | merge, reject, or defer |
@@ -172,7 +172,7 @@ Use these stable states:
 | `rejected` | User chose not to merge | archive |
 | `archived` | Hidden from active view | reopen |
 
-Default active interactive branch limit: 2. The fixed explainer sidecar and optional dispatch session do not count as interactive branches. If creating a third active branch, suggest parking, completing, or archiving an existing branch first.
+Default active interactive branch limit: 2. The fixed explainer sidecar and optional dispatch session do not count as interactive branches. If creating a third active branch, suggest completing or archiving an existing branch first.
 
 ## Creating Branches
 
