@@ -61,8 +61,30 @@ case "$sub" in
     fi
     exit 0
     ;;
+  resolve-account)
+    # resolve-account <arg> -> print the resolved CLAUDE_CONFIG_DIR for a friendly
+    # account arg, so `/cd-enter CD-001 A` works without typing a full path.
+    #   absolute path (/...)  -> printed as-is
+    #   otherwise             -> resolved against the *parent* of the current
+    #                            CLAUDE_CONFIG_DIR (sibling config dirs): tries
+    #                            "<parent>/<arg>" then "<parent>/config-<arg>",
+    #                            printing the first that EXISTS; if neither exists,
+    #                            prints "<parent>/<arg>" as a best guess so the caller
+    #                            can report it as not-found.
+    #   empty arg             -> prints nothing.
+    a="${1:-}"; [ -n "$a" ] || exit 0
+    case "$a" in
+      /*) printf '%s\n' "$a"; exit 0 ;;
+    esac
+    cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; parent="$(dirname "$cfg")"
+    for cand in "$parent/$a" "$parent/config-$a"; do
+      [ -d "$cand" ] && { printf '%s\n' "$cand"; exit 0; }
+    done
+    printf '%s\n' "$parent/$a"
+    exit 0
+    ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>}" >&2
     exit 2
     ;;
 esac
