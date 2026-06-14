@@ -116,7 +116,12 @@ case "$CD_TOOL" in
     if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])(trellis|task\.py)([^[:alnum:]_]|$)'; then
       cd_decide "$DOWN" "Task runners (trellis / task.py) do implementation work and must not run in the master session. Route the work to a branch (/conductor-cc:cd-branch) and start the task there."
     fi
-    if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])(rg|grep|egrep|fgrep|ag|find|curl|wget)([^[:alnum:]_]|$)'; then
+    # Token boundary excludes '-' so a hyphenated helper subcommand (e.g. conductor's
+    # own `cd-tmux.sh find-pane`) reads as the single word `find-pane`, not the `find`
+    # bulk-reader. Genuine invocations (`find <path>`, `find -name`, `/usr/bin/grep …`,
+    # `cat x | grep y`, chained `… && grep -rn …`) are still bounded by space/;/|/()/
+    # and remain caught.
+    if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_-])(rg|grep|egrep|fgrep|ag|find|curl|wget)([^[:alnum:]_-]|$)'; then
       cd_decide "$DOWN" "That bash command bulk-reads/fetches into the master context, bypassing the read-firewall. Delegate to the Explore subagent (codebase) or cd-research (web)."
     fi
     ;;
