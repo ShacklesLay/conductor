@@ -31,7 +31,7 @@ pid="${P%%|*}"; cmd="${P##*|}"
 if [ -z "$pid" ] || { [ "$cmd" != "claude" ] && [ "$cmd" != "node" ]; }; then
   echo "no running claude pane for $B — skipping persist; respawn will use on-disk wip.md as-is"
 else
-  tmux send-keys -t "$pid" "Conductor refresh: 把当前所有未落盘的进展写进你的 wip.md（bullet 体、≤40 行，只记 repo 找不回来的：进行中 / 下一步 / 关键决策 / 已排除的死胡同及原因 / 与用户口头约定）。写完执行 touch .conductor/branches/$B/refresh.ok 然后停，不要做其他事。"
+  tmux send-keys -t "$pid" "Conductor refresh: 把当前所有未落盘的进展完整写进你的 wip.md（bullet 体、不限行数、宁详勿略——refresh 后 transcript 会丢，wip 是唯一幸存的细节载体；只记 repo 找不回来的：进行中 / 下一步 / 关键决策及其理由 / 已排除的死胡同及原因 / 与用户口头约定 / 任何重跑要用的具体路径·命令·数值）。写完执行 touch .conductor/branches/$B/refresh.ok 然后停，不要做其他事。"
   sleep 0.3; tmux send-keys -t "$pid" Enter
   echo "persist-order sent to $pid; waiting up to ~120s for refresh.ok ..."
   i=0; until [ -f "$D/refresh.ok" ] || [ "$i" -ge 40 ]; do sleep 3; i=$((i+1)); done
