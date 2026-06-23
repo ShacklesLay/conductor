@@ -83,6 +83,15 @@ case "$CD_TOOL" in
     ;;
 esac
 
+# read-firewall: DISABLED by default.
+# CC now shares the master session_id with Task subagents, so RULE A resolves to
+# ROLE=master and trips the very delegated reads it tells you to make — self-defeating.
+# Reads are therefore allowed by default; RULE B/D write-guards above are unaffected.
+# To RE-ENABLE: touch .conductor/.read-firewall-on  (or set CD_READ_FIREWALL_ON=1).
+if [ "${CD_READ_FIREWALL_ON:-}" != "1" ] && [ ! -f "$CD_DIR/.read-firewall-on" ]; then
+  exit 0
+fi
+
 # RULE A: read-firewall
 read_allowed() {
   # allow reads of Conductor state and plugin templates
