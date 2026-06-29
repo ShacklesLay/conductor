@@ -11,7 +11,10 @@ State of `$ARGUMENTS` right now (brief exists? pane running? wip age?):
 
 A refresh is **persist → retire → respawn fresh**. The branch keeps its `brief.md` + `wip.md`;
 everything else (its long transcript) is dropped. **`wip.md` is the ONLY seed** — so force the
-branch to flush its un-checkpointed state into `wip.md` BEFORE killing it. Never retire first.
+branch to flush its un-checkpointed state into `wip.md` **and prune it down to a tight
+current-state snapshot** (drop stale / superseded / already-landed / redundant lines) BEFORE
+killing it. Never retire first — and never let `wip.md` grow into an append-only journal that
+poisons the fresh context.
 
 > Pane detection runs through `${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh find-pane` (a real
 > script), NOT inline `awk` — slash-command `$1/$2` substitution clobbers awk field refs in a
@@ -20,8 +23,8 @@ branch to flush its un-checkpointed state into `wip.md` BEFORE killing it. Never
 
 ## Step 1 — Persist gate (only if the branch pane is running)
 
-Send the branch a persist-order on ITS pane, then wait for a `refresh.ok` sentinel. **Do NOT
-retire until it appears** — killing first would lose whatever is not yet in `wip.md`.
+Send the branch a persist-and-prune order on ITS pane, then wait for a `refresh.ok` sentinel.
+**Do NOT retire until it appears** — killing first would lose whatever is not yet in `wip.md`.
 
 ```bash
 B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"
@@ -31,10 +34,10 @@ pid="${P%%|*}"; cmd="${P##*|}"
 if [ -z "$pid" ] || { [ "$cmd" != "claude" ] && [ "$cmd" != "node" ]; }; then
   echo "no running claude pane for $B — skipping persist; respawn will use on-disk wip.md as-is"
 else
-  tmux send-keys -t "$pid" "Conductor refresh: 把当前所有未落盘的进展完整写进你的 wip.md（bullet 体、不限行数、宁详勿略——refresh 后 transcript 会丢，wip 是唯一幸存的细节载体；只记 repo 找不回来的：进行中 / 下一步 / 关键决策及其理由 / 已排除的死胡同及原因 / 与用户口头约定 / 任何重跑要用的具体路径·命令·数值）。写完执行 touch .conductor/branches/$B/refresh.ok 然后停，不要做其他事。"
+  tmux send-keys -t "$pid" "Conductor refresh: 把 wip.md 精炼成一份『交接给新会话的当前状态快照』，不是往后追加的流水账。两件事一起做——①补：把所有未落盘的进展写进去（进行中 / 下一步 / 关键决策及其理由 / 已排除的死胡同及原因 / 与用户口头约定 / 任何重跑要用的具体路径·命令·数值）；②删：清理掉已过时、已被后续推翻、已完成且能从 repo 找回、或重复冗余的旧条目——refresh 后 transcript 全丢、新会话只读这份 wip，臃肿或自相矛盾的陈旧信息会污染甚至误导新上下文。取舍线：仍可能影响后续决策或重跑的细节一律保留（这部分宁详勿略），已不再为真或已无意义的删掉；只记 repo 找不回来的东西。写完执行 touch .conductor/branches/$B/refresh.ok 然后停，不要做其他事。"
   sleep 0.3; tmux send-keys -t "$pid" Enter
-  echo "persist-order sent to $pid; waiting up to ~120s for refresh.ok ..."
-  i=0; until [ -f "$D/refresh.ok" ] || [ "$i" -ge 40 ]; do sleep 3; i=$((i+1)); done
+  echo "persist-order sent to $pid; waiting up to ~600s for refresh.ok ..."
+  i=0; until [ -f "$D/refresh.ok" ] || [ "$i" -ge 200 ]; do sleep 3; i=$((i+1)); done
   if [ ! -f "$D/refresh.ok" ]; then
     echo "ABORT: refresh.ok did not appear — the branch has not confirmed its wip is current."
     echo "Do NOT retire. Tell the user; let the branch finish updating wip.md, then re-run /conductor-cc:cd-refresh $B."
