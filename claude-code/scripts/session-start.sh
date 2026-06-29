@@ -17,8 +17,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # brief AND the sessionTitle — the session renames itself to the branch's stable title with
 # no manual /conductor-cc:cd-bind step.
 # CD_ROLE=explainer spawns the fixed dirty-questions sidecar — no brief required.
+# branch_id is pinned to the explainer's fixed id "CD-E01" (NOT null): pretooluse-guard RULE C
+# allows a branch/explainer to write only branches/$BRANCH_ID/*, so a null id degenerated to
+# branches//* and hard-denied the explainer write access to its own .conductor/branches/CD-E01/
+# workspace. role stays "explainer" (the case dispatch below + the Stop nudge key off role, not
+# branch_id), so this only fixes the guard's allow-pattern without making the explainer a branch.
 if [ "$ROLE" = "unbound" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
-  if printf '{"session_id":"%s","role":"explainer","branch_id":null}\n' "$CD_SID" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null; then
+  if printf '{"session_id":"%s","role":"explainer","branch_id":"CD-E01"}\n' "$CD_SID" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null; then
     ROLE="explainer"
   fi
 fi
@@ -53,6 +58,14 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
   branch)
     brief="$(read_file "$CD_DIR/branches/$BRANCH_ID/brief.md")"
     wip="$(read_file "$CD_DIR/branches/$BRANCH_ID/wip.md")"
+    # Cross-branch invariants ledger (.conductor/INVARIANTS.md, OPTIONAL). It lives in
+    # .conductor/ — a master record the master can append during cd-merge (branch writes are
+    # firewalled), unlike a docs/ project file the master cannot edit. read_file's `[ -f ]`
+    # guard means a project without the file yields "" → the ${invariants:+…} block below is
+    # omitted entirely, so a missing/unreadable file NEVER blocks branch spawn and other
+    # conductor-cc projects are unaffected. Branch-only by construction (we are inside `branch)`);
+    # the master case is untouched. $CD_DIR is …/.conductor, so the path resolves regardless of cwd.
+    invariants="$(read_file "$CD_DIR/INVARIANTS.md")"
     stale="$(jq -r --arg b "$BRANCH_ID" '.branches[$b].stale // false' "$CD_REGISTRY" 2>/dev/null || echo false)"
     title="$(jq -r --arg b "$BRANCH_ID" '.branches[$b].stable_title // empty' "$CD_REGISTRY" 2>/dev/null || true)"
     banner=""
@@ -61,13 +74,19 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
 "
     ctx="${banner}You are Conductor branch ${BRANCH_ID}. Your ONLY context is the brief below. You cannot see the master session or sibling branches. Do not assume access to master history. Decisions you make here are not globally binding until confirmed in the master session. When done, the USER confirms completion, then run /conductor-cc:cd-complete.
 
-Standing discipline: keep .conductor/branches/${BRANCH_ID}/wip.md current as you work — update it at every milestone (a decision made, a dead end ruled out, a step finished), in bullets, recording ONLY what the repo cannot reconstruct (decisions, dead ends + why, verbal agreements with the user, next step). A current wip.md makes a context-refresh near-free and survives any crash or rate-limit cutoff. (Enforced: a Stop hook blocks your turn-end with a reminder when wip.md lags your activity by 30+ minutes — updating immediately while context is warm costs almost nothing.)
+Standing discipline: maintain TWO durable records as you work.
+• ledger.md (.conductor/branches/${BRANCH_ID}/ledger.md) — APPEND-ONLY evidence: every measured score/result, decision + why, dead end + why, ruled-out config. Anything that cost a run to produce goes here and is NEVER pruned (only corrected if a past line was wrong). This is your branch's accumulated deliverable.
+• wip.md — the VOLATILE control-state snapshot: in-progress / next step / current hypothesis / verbal agreements / paths+commands to re-run, plus a one-line pointer to ledger.md. Prune it to current state at every milestone.
+Record in either ONLY what the repo cannot cheaply & deterministically reconstruct. A current wip.md + ledger.md makes a context-refresh near-free and survives any crash or rate-limit cutoff. (Enforced: a Stop hook reminds you when wip.md lags activity by 30+ minutes.)
 
 === BRANCH BRIEF ===
 ${brief:-（brief missing — ask the master to (re)create it）}${wip:+
 
 === YOUR SAVED WIP (your state from the last session — continue from here) ===
-$wip}"
+$wip}${invariants:+
+
+=== PROJECT INVARIANTS (cross-branch ledger, always injected — treat as standing constraints unless your brief overrides) ===
+$invariants}"
     cd_session_context "$ctx" "${title:-[$BRANCH_ID] branch}"
     ;;
 

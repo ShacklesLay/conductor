@@ -52,8 +52,15 @@ Then, in a project: `/conductor-cc:cd-init` to make the current session the mast
 ## State (`.conductor/` in the project)
 
 `registry.json` (source of truth) · `branch-map.md` (rendered) · `master-snapshot.md`
-(what the master is reseeded with) · `branches/CD-NNN/{brief,completion-report}.md` ·
+(what the master is reseeded with) · `branches/CD-NNN/{brief,wip,ledger,completion-report}.md` ·
 `bindings/<session-id>.json` (gitignored) · `snapshots/`.
+
+Per-branch durable state is split by lifecycle: **`wip.md`** is the volatile control-state
+snapshot — `cd-refresh` prunes it to current state on every refresh — while **`ledger.md`** is
+the branch's **append-only** evidence ledger (run-produced scores / measurements / decisions /
+ruled-out configs). `cd-refresh` **never prunes or touches `ledger.md`**, so evidence that cost
+a run to produce can't be lost to a refresh. Both are injected/created on demand; old branches
+without a `ledger.md` keep working (it's created the first time evidence is appended).
 
 ## Status
 
