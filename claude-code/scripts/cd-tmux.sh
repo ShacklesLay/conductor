@@ -83,8 +83,23 @@ case "$sub" in
     printf '%s\n' "$parent/$a"
     exit 0
     ;;
+  pick-color)
+    # pick-color <branch-id> -> print the tmux 256-colour index for a branch's
+    # deterministic accent (same branch id => same colour across respawns). This is
+    # the SINGLE SOURCE of the palette for both cd-enter and cd-refresh. The modulo is
+    # $# (the palette length itself) so len(PALETTE)==modulo is structurally guaranteed
+    # -- two LIVE branches collide only when their numbers are congruent mod $#. Grow
+    # the list to make collisions rarer; nothing else to keep in sync. All entries are
+    # non-white, readable on a dark bg. cd-explainer uses a fixed 245 and skips this.
+    b="${1:-}"
+    set -- 117 150 215 183 210 222 109 147 39 114 203 141 179 168 45 99
+    num=$(printf '%s' "$b" | tr -dc 0-9)
+    idx=$(( (10#${num:-0} % $#) + 1 ))
+    printf '%s\n' "${!idx}"
+    exit 0
+    ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|pick-color <branch-id>}" >&2
     exit 2
     ;;
 esac

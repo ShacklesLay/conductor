@@ -42,8 +42,7 @@ before spawning (see Notes).
   A='$ARGUMENTS'; B="${A%% *}"; ACCT_RAW="${A#"$B"}"; ACCT_RAW="${ACCT_RAW# }"; ACCT="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-account "$ACCT_RAW")"
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "$B" && \
-  N=$(printf '%s' "$B" | tr -dc 0-9) && \
-  C=$(echo "117 150 215 183 210 222 109 147" | cut -d' ' -f$(( (10#${N:-0} % 8) + 1 ))) && \
+  C=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" pick-color "$B") && \
   tmux select-pane -t "$NP" -P "fg=colour$C" && \
   tmux set -w -t "$NP" pane-border-status top
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
