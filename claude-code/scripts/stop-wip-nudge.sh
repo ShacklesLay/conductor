@@ -82,9 +82,9 @@ if [ -f "$stamp" ]; then
 fi
 touch "$stamp" 2>/dev/null || true
 
-reason="Conductor: ${BRANCH_ID} 自上次 wip.md 更新以来已积累 ${n}+ 个未落盘的操作。趁上下文还热，现在就更新 .conductor/branches/${BRANCH_ID}/wip.md —— bullet 体、尽量精简但宁详勿漏，只记 repo 找不回来的东西（代码 diff / 文件内容这类 git 能 checkout 的别抄进来）：进行中 / 下一步 / 关键决策及理由 / 已排除的死胡同及原因 / 与用户达成的口头约定 / 重跑要用的「步骤→脚本→参数·flag·数值」映射（脚本文件虽在 repo 里，但「哪一步跑哪个、带什么参数」git 查不到，必须记）。另：分数 / 测过的数值 / 排除的配比·方案这类**花一次 run 才得到的证据**追加进 .conductor/branches/${BRANCH_ID}/ledger.md（append-only、refresh 永不 prune），别塞进会被 prune 的 wip.md。写完即停，不要做其他事。"
+reason="Conductor: ${BRANCH_ID} 自上次 wip.md 更新以来已积累 ${n}+ 个未落盘的操作。趁上下文还热，现在就更新 .conductor/branches/${BRANCH_ID}/wip.md —— bullet 体、尽量精简但宁详勿漏，只记 repo 找不回来的东西（代码 diff / 文件内容这类 git 能 checkout 的别抄进来）：进行中 / 下一步 / 关键决策及理由 / 已排除的死胡同及原因 / 与用户达成的口头约定 / 重跑要用的「步骤→脚本→参数·flag·数值」映射（脚本文件虽在 repo 里，但「哪一步跑哪个、带什么参数」git 查不到，必须记）。另：分数 / 测过的数值 / 排除的配比·方案这类**花一次 run 才得到的证据**追加进 .conductor/branches/${BRANCH_ID}/ledger.md（append-only、refresh 永不 prune），别塞进会被 prune 的 wip.md。写完后接着推进你手头的任务——这条提醒只是让你落盘检查点，不是停止信号，也别因它开新方向；只有当任务本就已完成、或正等用户输入/决策时，落盘后才照常停下。"
 
 jq -nc --arg r "$reason" '{decision:"block", reason:$r}' 2>/dev/null \
-  || printf '{"decision":"block","reason":"Conductor: update your wip.md now (work has accrued since the last update), then stop."}'
+  || printf '{"decision":"block","reason":"Conductor: update your wip.md now (work has accrued since the last update), then continue your in-flight work — this nudge is a checkpoint, not a stop signal."}'
 
 exit 0
