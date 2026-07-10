@@ -10,6 +10,16 @@
 # Command files call this; they keep only $ARGUMENTS / $TMUX_PANE substitutions.
 set -uo pipefail
 
+_cd_proj_root() {
+  # nearest ancestor of $PWD containing .conductor/ ; fall back to git toplevel, then cwd
+  local d; d=$(pwd)
+  while [ "$d" != "/" ]; do
+    [ -d "$d/.conductor" ] && { printf '%s\n' "$d"; return 0; }
+    d=$(dirname "$d")
+  done
+  git rev-parse --show-toplevel 2>/dev/null || pwd
+}
+
 sub="${1:-}"; [ "$#" -gt 0 ] && shift
 
 case "$sub" in
@@ -98,8 +108,55 @@ case "$sub" in
     printf '%s\n' "${!idx}"
     exit 0
     ;;
+  notify-check)
+    # notify-check <text...> -> print the FIRST resolvable durable pointer found
+    # in <text> and exit 0; exit 1 if none resolve. "Resolvable" = a real commit
+    # (git rev-parse) OR a path that exists on disk (test -e). This is the hard
+    # gate that keeps cd-notify a pointer-passer, not a raw-payload injector.
+    #
+    # Tokens are EXTRACTED with grep -oE (not whitespace-split), so a pointer glued
+    # to CJK / fullwidth punctuation still surfaces: "已提交 48bb76c：改了" and
+    # "见「docs/README.md」，照此" both yield a clean candidate, because CJK and
+    # fullwidth chars fall outside the ASCII hex/path classes and break the run.
+    txt="$*"
+    root=$(_cd_proj_root)
+    # (a) commit pointers: any 7-40 hex run that resolves to a REAL commit object
+    for h in $(printf '%s' "$txt" | grep -oiE '[0-9a-f]{7,40}' 2>/dev/null); do
+      if git -C "$root" rev-parse --verify --quiet "${h}^{commit}" >/dev/null 2>&1; then
+        printf 'commit:%s\n' "$h"; exit 0
+      fi
+    done
+    # (b) path pointers: any path-like ASCII run (has '/' OR '.', so top-level files
+    #     like CLAUDE.md count too) that EXISTS (project-relative, cwd-relative, or absolute)
+    for p in $(printf '%s' "$txt" | grep -oE '[A-Za-z0-9_./~-]+' 2>/dev/null); do
+      case "$p" in
+        */*|*.*) if [ -e "$root/$p" ] || [ -e "$p" ]; then printf 'path:%s\n' "$p"; exit 0; fi ;;
+      esac
+    done
+    exit 1
+    ;;
+  notify-log)
+    # notify-log <from> <to> <pointer> <msg...> -> append ONE event to
+    # <proj-root>/.conductor/notify-log.jsonl with a REAL timestamp. Append-only,
+    # non-authoritative event stream (DP1 carve-out) — never rewritten; master reads.
+    from="${1:-?}"; to="${2:-?}"; ptr="${3:-}"
+    shift 3 2>/dev/null || true
+    msg="$*"
+    root=$(_cd_proj_root)
+    log="$root/.conductor/notify-log.jsonl"
+    ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    # python does correct JSON escaping (non-ASCII kept readable); naive printf fallback if absent
+    python3 - "$ts" "$from" "$to" "$ptr" "$msg" >> "$log" 2>/dev/null <<'PY' || \
+      printf '{"ts":"%s","from":"%s","to":"%s","pointer":"%s","msg":"%s"}\n' \
+        "$ts" "$from" "$to" "$ptr" "$msg" >> "$log"
+import json, sys
+ts, frm, to, ptr, msg = sys.argv[1:6]
+print(json.dumps({"ts": ts, "from": frm, "to": to, "pointer": ptr, "msg": msg}, ensure_ascii=False))
+PY
+    exit 0
+    ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|pick-color <branch-id>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|pick-color <branch-id>|notify-check <text>|notify-log <from> <to> <ptr> <msg>}" >&2
     exit 2
     ;;
 esac
