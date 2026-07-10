@@ -29,11 +29,16 @@ esac
 # RULE C: branch-write-guard
 # ---------------------------------------------------------------------------
 if [ "$ROLE" = "branch" ] || [ "$ROLE" = "explainer" ] || [ "$ROLE" = "dispatch" ]; then
+  # Own-workspace dir. The explainer sidecar's binding stores branch_id=null, so BRANCH_ID
+  # is empty and `branches/$BRANCH_ID/*` degrades to `branches//*` (never matches) — wrongly
+  # denying CD-E01 writes to its own branches/CD-E01/ (e.g. reviews/). Pin the sidecar's id.
+  OWN_ID="$BRANCH_ID"
+  [ "$ROLE" = "explainer" ] && OWN_ID="CD-E01"
   case "$CD_TOOL" in
     Edit|Write|MultiEdit)
       if [ -n "$rel_in_conductor" ]; then
         case "$rel_in_conductor" in
-          branches/"$BRANCH_ID"/*) : ;;                 # own branch dir: allow
+          branches/"$OWN_ID"/*) : ;;                    # own branch dir: allow (OWN_ID empty => safe no-match)
           bindings/"$CD_SID".json) : ;;                 # own binding: allow
           *)
             cd_decide deny "Branch sessions cannot write Conductor master records ($rel_in_conductor). Put outcomes in your completion-report via /conductor-cc:cd-complete; the master merges only approved reports."
