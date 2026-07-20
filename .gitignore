@@ -9,3 +9,8 @@ __pycache__/
 # Note: downstream projects using the plugin keep their own .gitignore; the
 # plugin's guidance there is to ignore only bindings/.merge-lock/.firewall-off.
 /.conductor/
+
+# docs-graduation: workspace review artifacts stay out of git
+.trellis/tasks/*/reviews/
+.trellis/tasks/archive/*/reviews/
+.conductor/branches/*/reviews/
