@@ -24,17 +24,28 @@ sub="${1:-}"; [ "$#" -gt 0 ] && shift
 
 case "$sub" in
   find-pane)
-    # find-pane <branch-id> -> prints "<pane_id>|<pane_current_command>" for the
-    # pane whose title is exactly <branch-id> OR contains "[<branch-id>]" (claude
-    # rewrites a bare title to the decorated "[CD-NNN]…" form once running).
+    # find-pane <branch-id> -> prints "<pane_id>|<pane_current_command>" for that branch's pane.
     # Prints nothing on no match / off-tmux.
+    #
+    # Two matchers, in order:
+    #   1. the @cd_branch tmux PANE OPTION, stamped by cd-enter at spawn. This is the reliable
+    #      anchor: it is conductor's own metadata, and no agent CLI ever touches it.
+    #   2. legacy title match — exact id, or the decorated "[CD-NNN]…" form.
+    #
+    # WHY (1) EXISTS: titles are NOT engine-neutral. Claude Code rewrites a bare pane title to
+    # "… [CD-NNN][role] …", which still contains the id, so matcher (2) worked as long as every
+    # pane was claude. codex overwrites the title with its own text (the repo/cwd name) and keeps
+    # NO branch id, so a codex pane became invisible to cd-broadcast / cd-notify / the cd-enter
+    # already-exists check. Matcher (2) stays for panes spawned before this change.
     b="${1:-}"; [ -n "$b" ] || exit 0
     [ -n "${TMUX:-}" ] || exit 0
-    while IFS='|' read -r pid cur title; do
+    # title is read last so a '|' inside it cannot shift the earlier fields.
+    while IFS='|' read -r pid cur mark title; do
+      [ "$mark" = "$b" ] && { printf '%s|%s\n' "$pid" "$cur"; exit 0; }
       case "$title" in
         "$b"|*"[$b]"*) printf '%s|%s\n' "$pid" "$cur"; exit 0 ;;
       esac
-    done < <(tmux list-panes -s -F '#{pane_id}|#{pane_current_command}|#{pane_title}' 2>/dev/null)
+    done < <(tmux list-panes -s -F '#{pane_id}|#{pane_current_command}|#{@cd_branch}|#{pane_title}' 2>/dev/null)
     exit 0
     ;;
   relayout)
@@ -91,6 +102,36 @@ case "$sub" in
       [ -d "$cand" ] && { printf '%s\n' "$cand"; exit 0; }
     done
     printf '%s\n' "$parent/$a"
+    exit 0
+    ;;
+  resolve-spawn)
+    # resolve-spawn <raw $ARGUMENTS> -> print "<branch>|<engine>|<account-config-dir>".
+    #
+    # Accepted forms (engine and account are both optional, engine may come in either slot
+    # so old muscle memory keeps working):
+    #   CD-001                    -> CD-001|claude|
+    #   CD-001 codex              -> CD-001|codex|
+    #   CD-001 A                  -> CD-001|claude|<parent>/config-A     (legacy 2-arg form)
+    #   CD-001 claude A           -> CD-001|claude|<parent>/config-A
+    #   CD-001 A codex            -> CD-001|codex|<parent>/config-A
+    #
+    # Engine is matched by exact token, so an account literally named "codex" is the only
+    # ambiguity — name accounts anything else. Account resolution reuses resolve-account, and
+    # is only meaningful for the claude engine (CLAUDE_CONFIG_DIR is Claude-specific); a codex
+    # pane simply ignores whatever lands in that field.
+    raw="$*"
+    b=""; eng=""; acct_raw=""
+    for tok in $raw; do
+      if [ -z "$b" ]; then b="$tok"; continue; fi
+      case "$tok" in
+        claude|codex) eng="$tok" ;;
+        *) [ -z "$acct_raw" ] && acct_raw="$tok" ;;
+      esac
+    done
+    [ -n "$eng" ] || eng="claude"
+    acct=""
+    [ -n "$acct_raw" ] && acct="$(bash "${BASH_SOURCE[0]}" resolve-account "$acct_raw")"
+    printf '%s|%s|%s\n' "$b" "$eng" "$acct"
     exit 0
     ;;
   pick-color)

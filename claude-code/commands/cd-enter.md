@@ -1,6 +1,6 @@
 ---
-description: Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional second arg runs the pane under another account's CLAUDE_CONFIG_DIR.
-argument-hint: "<branch-id> [account: alias like A | config dir path]"
+description: Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex) and, for claude, another account's CLAUDE_CONFIG_DIR.
+argument-hint: "<branch-id> [engine: claude|codex] [account: alias like A | config dir path]"
 allowed-tools: ["Read", "Bash"]
 ---
 
@@ -8,7 +8,7 @@ Brief for the branch (this is exactly what the branch session will receive):
 !`A='$ARGUMENTS'; B="${A%% *}"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /conductor-cc:cd-branch first."`
 
 Environment (decides automatic vs manual start; resolves + validates the optional account):
-!`A='$ARGUMENTS'; B="${A%% *}"; ACCT_RAW="${A#"$B"}"; ACCT_RAW="${ACCT_RAW# }"; ACCT="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-account "$ACCT_RAW")"; echo "project-root: $PWD"; echo "branch: $B"; if [ -n "$ACCT" ]; then if [ -d "$ACCT" ] && grep -qs '"conductor-cc@conductor-local"[[:space:]]*:[[:space:]]*true' "$ACCT/settings.json"; then echo "account: $ACCT_RAW → $ACCT — conductor-cc enabled ✓ (pane gets SessionStart auto-bind + read-firewall)"; else echo "account: $ACCT_RAW → $ACCT — ⚠ conductor-cc NOT confirmed enabled here (dir missing, or plugin not enabled in its settings.json). The pane would spawn WITHOUT auto-bind/read-firewall. Fix the precondition first (see Notes: symlink this dir's plugins+hooks to a shared dir that has conductor-cc, or enable it here), or re-run without the account arg."; fi; else echo "account: (master's own CLAUDE_CONFIG_DIR)"; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already titled '$B' — focus it, don't respawn (its account is fixed at spawn; re-entering does not switch it)"; else echo "tmux: available, no pane titled '$B' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+!`S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-spawn '$ARGUMENTS')"; B="${S%%|*}"; R="${S#*|}"; ENG="${R%%|*}"; ACCT="${R#*|}"; echo "project-root: $PWD"; echo "branch: $B"; echo "engine: $ENG"; if [ "$ENG" = "codex" ]; then if command -v codex >/dev/null 2>&1; then echo "codex: $(codex --version 2>/dev/null) ✓"; else echo "codex: ⚠ NOT on PATH — cannot spawn a codex pane here"; fi; echo "codex-home: ${CODEX_HOME:-（unset — pane would fall back to ~/.codex; see Notes on the dual-home trap）}"; H="${CODEX_HOME:-$HOME/.codex}/hooks.json"; if [ -f "$H" ] && grep -qs 'SessionStart' "$H"; then echo "codex-hook: SessionStart present in $H ✓"; else echo "codex-hook: ⚠ no SessionStart hook in $H — the pane would start with NO brief. Install codex/session-start.sh there first."; fi; [ -n "$ACCT" ] && echo "account: ignored for codex (CLAUDE_CONFIG_DIR is Claude-specific)"; else if [ -n "$ACCT" ]; then if [ -d "$ACCT" ] && grep -qs '"conductor-cc@conductor-local"[[:space:]]*:[[:space:]]*true' "$ACCT/settings.json"; then echo "account: $ACCT — conductor-cc enabled ✓ (pane gets SessionStart auto-bind + read-firewall)"; else echo "account: $ACCT — ⚠ conductor-cc NOT confirmed enabled here (dir missing, or plugin not enabled in its settings.json). The pane would spawn WITHOUT auto-bind/read-firewall. Fix the precondition first (see Notes: symlink this dir's plugins+hooks to a shared dir that has conductor-cc, or enable it here), or re-run without the account arg."; fi; else echo "account: (master's own CLAUDE_CONFIG_DIR)"; fi; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already titled '$B' — focus it, don't respawn (its engine and account are fixed at spawn; re-entering does not switch them)"; else echo "tmux: available, no pane titled '$B' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 A branch is a **separate session the user drives directly** — the master never sees its
 working history, only its final completion report. Do not do the branch's work here.
@@ -39,14 +39,20 @@ before spawning (see Notes).
   # would clobber an inline awk/function), run as a SEPARATE statement so a layout hiccup never
   # blocks the spawn. B = branch id, ACCT = optional account config dir (resolved from $ARGUMENTS:
   # a friendly alias like `A` becomes <parent-of-current-CONFIG_DIR>/config-A; absolute path as-is).
-  A='$ARGUMENTS'; B="${A%% *}"; ACCT_RAW="${A#"$B"}"; ACCT_RAW="${ACCT_RAW# }"; ACCT="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-account "$ACCT_RAW")"
+  S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-spawn '$ARGUMENTS')"; B="${S%%|*}"; R="${S#*|}"; ENG="${R%%|*}"; ACCT="${R#*|}"
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "$B" && \
+  tmux set -p -t "$NP" @cd_branch "$B" && \
   C=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" pick-color "$B") && \
   tmux select-pane -t "$NP" -P "fg=colour$C" && \
   tmux set -w -t "$NP" pane-border-status top
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
-  tmux send-keys -t "$NP" "CD_BRANCH='$B'${ACCT:+ CLAUDE_CONFIG_DIR='$ACCT'} claude 'Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'" Enter
+  PROMPT='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
+  if [ "$ENG" = "codex" ]; then
+    tmux send-keys -t "$NP" "CD_BRANCH='$B'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --dangerously-bypass-hook-trust \"$PROMPT\"" Enter
+  else
+    tmux send-keys -t "$NP" "CD_BRANCH='$B'${ACCT:+ CLAUDE_CONFIG_DIR='$ACCT'} claude \"$PROMPT\"" Enter
+  fi
   ```
 
   Notes:
@@ -66,6 +72,25 @@ before spawning (see Notes).
     same for `hooks`) so every account shares one conductor install — then any config dir satisfies
     the precondition automatically. Without the account arg the pane inherits the master's own
     `CLAUDE_CONFIG_DIR`.
+  - **Engine (`claude` | `codex`, default `claude`).** Only the `send-keys` line above differs;
+    everything else — pane title, colour, layout, `CD_BRANCH` auto-bind, `.conductor/` state — is
+    engine-agnostic, because the coordination substrate is the filesystem, not any agent runtime.
+    Both engines receive **the same text**, produced by `scripts/branch-context.sh` (the single
+    source of truth) and delivered through each engine's own `SessionStart` hook; codex implements
+    the same `hookSpecificOutput.additionalContext` contract as Claude Code. Three codex-specific
+    facts, all measured:
+    - **Hook trust.** codex refuses to run a hook whose entry is not in `[hooks.state]` of
+      `config.toml` — and it does so **silently**: no warning, the session just starts with no
+      brief. Hence `--dangerously-bypass-hook-trust` on the spawn (the flag's documented purpose:
+      "automation that already vets hook sources" — here the hook is conductor's own repo file).
+      To drop the flag instead, trust the hook once in an interactive codex session.
+    - **Dual codex home.** `CODEX_HOME` is exported by the user's shell profile; a pane that does
+      not source the profile falls back to `~/.codex`, a *different* directory with its own
+      `hooks.json`. The spawn therefore forwards the master's own resolved `CODEX_HOME` — pinning
+      it explicitly is what makes the pane's hook resolution deterministic, exactly as
+      `CLAUDE_CONFIG_DIR` does for claude panes.
+    - **No `Stop` event.** codex has no `Stop` hook, so `stop-wip-nudge.sh` has no counterpart:
+      codex branches get the wip discipline from the injected text but not the periodic nudge.
   - The new pane takes focus (deliberate — the user asked to *enter* the branch); the master
     keeps running beside it.
   - The pane is **titled with the branch id** and `pane-border-status top` makes the title

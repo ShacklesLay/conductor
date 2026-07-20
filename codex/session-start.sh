@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Codex SessionStart hook: give a codex-driven branch pane exactly the context a
+# Claude-driven one gets.
+#
+# It is deliberately THIN. All context text comes from claude-code/scripts/branch-context.sh
+# (the engine-neutral SoT); this script only does the codex-specific parts:
+#   1. parse codex's stdin hook JSON (session_id / cwd)
+#   2. auto-bind the session to CD_BRANCH (same bindings/<session_id>.json the claude side uses —
+#      codex passes session_id on stdin, so that mechanism carries over unchanged)
+#   3. wrap the text in the SessionStart envelope, which codex implements with the same
+#      schema as Claude Code (hookSpecificOutput.additionalContext)
+#
+# INSTALLATION NOTE: codex hooks are configured at the codex HOME level ($CODEX_HOME/hooks.json),
+# so this fires for EVERY codex session on the machine. It must therefore be a silent no-op
+# outside a conductor branch pane — hence the early exits below. Golden rule inherited from the
+# claude hooks: always exit 0, never block a session over a missing/unreadable file.
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BRANCH_CONTEXT="$SCRIPT_DIR/../claude-code/scripts/branch-context.sh"
+
+INPUT="$(cat 2>/dev/null || true)"
+sid="$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
+cwd="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
+
+# No branch requested -> ordinary codex session, stay completely silent.
+[ -n "${CD_BRANCH:-}" ] || exit 0
+
+# Locate .conductor by walking up from the session cwd.
+CD_DIR=""
+d="${cwd:-$PWD}"
+while [ -n "$d" ] && [ "$d" != "/" ]; do
+  [ -d "$d/.conductor" ] && { CD_DIR="$d/.conductor"; break; }
+  d="$(dirname "$d")"
+done
+[ -n "$CD_DIR" ] || exit 0
+[ -f "$CD_DIR/branches/$CD_BRANCH/brief.md" ] || exit 0
+
+# Auto-bind, mirroring scripts/session-start.sh. Best-effort: a failed bind still injects
+# context below, so the branch is usable even if the registry write loses a race.
+if [ -n "$sid" ]; then
+  mkdir -p "$CD_DIR/bindings" 2>/dev/null
+  printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$sid" "$CD_BRANCH" \
+    > "$CD_DIR/bindings/$sid.json" 2>/dev/null || true
+  tmp="$(mktemp)" \
+    && jq --arg b "$CD_BRANCH" --arg s "$sid" \
+         '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)="codex"' \
+         "$CD_DIR/registry.json" > "$tmp" 2>/dev/null \
+    && mv "$tmp" "$CD_DIR/registry.json" || rm -f "$tmp" 2>/dev/null
+fi
+
+ctx="$(bash "$BRANCH_CONTEXT" "$CD_BRANCH" "$CD_DIR" 2>/dev/null || true)"
+[ -n "$ctx" ] || exit 0
+
+# codex mirrors Claude Code's SessionStart output contract (its own source says so).
+jq -nc --arg c "$ctx" \
+  '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}' 2>/dev/null \
+  || exit 0
+exit 0
