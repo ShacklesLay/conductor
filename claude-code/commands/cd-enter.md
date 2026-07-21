@@ -32,36 +32,22 @@ before spawning (see Notes).
   tmux select-window -t "$(tmux display-message -p -t '<pane-id>' '#{window_id}')" && tmux select-pane -t '<pane-id>'
   ```
 
-- Otherwise spawn it as a **new pane in the master's own window** (one Bash call). Branches
-  live as sibling panes beside the master, side by side:
+- Otherwise spawn it as a **new pane in the master's own window** — **ONE Bash call**; the shared
+  script does the whole spawn atomically. Branches live as sibling panes beside the master:
 
   ```bash
-  # Adaptive layout: >4 panes → two-row (master + CD-E01 explainer top, branches evened bottom);
-  # ≤4 → even-horizontal. Logic lives in the shared script (slash-command $1/$2 substitution
-  # would clobber an inline awk/function), run as a SEPARATE statement so a layout hiccup never
-  # blocks the spawn. B = branch id, ACCT = optional account config dir (resolved from $ARGUMENTS:
-  # a friendly alias like `A` becomes <parent-of-current-CONFIG_DIR>/config-A; absolute path as-is).
-  S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-spawn '$ARGUMENTS')"; B="${S%%|*}"; R="${S#*|}"; ENG="${R%%|*}"; ACCT="${R#*|}"
-  NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
-  tmux select-pane -t "$NP" -T "$B" && \
-  tmux set -p -t "$NP" @cd_branch "$B" && \
-  C=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" pick-color "$B") && \
-  tmux select-pane -t "$NP" -P "fg=colour$C" && \
-  tmux set -w -t "$NP" pane-border-status top
-  bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
-  PROMPT='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
-  if [ "$ENG" = "codex" ]; then
-    # codex does NOT emit an OSC title-set escape the way claude does, so its pane_title never
-    # becomes the branch title (stays the cwd basename). Set @custom_title (the border format's
-    # top priority) to the stable title so a codex pane's border matches claude's decorated look
-    # instead of falling back to the bare id. claude panes need none of this — they self-title live.
-    ST="$(jq -r --arg b "$B" '.branches[$b].stable_title // $b' .conductor/registry.json 2>/dev/null || echo "$B")"
-    tmux set -p -t "$NP" @custom_title "$ST"
-    tmux send-keys -t "$NP" "CD_BRANCH='$B'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --dangerously-bypass-hook-trust \"$PROMPT\"" Enter
-  else
-    tmux send-keys -t "$NP" "CD_BRANCH='$B'${ACCT:+ CLAUDE_CONFIG_DIR='$ACCT'} claude \"$PROMPT\"" Enter
-  fi
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" spawn-branch '$ARGUMENTS'
   ```
+
+  That single call resolves the branch id / engine / account from `$ARGUMENTS`, splits a new pane
+  off `$TMUX_PANE`, titles + colours it + stamps `@cd_branch`, relayouts, and launches the engine
+  with **`CD_BRANCH` set** (plus `@custom_title` for codex, `CLAUDE_CONFIG_DIR` for a claude
+  account) — so the branch auto-binds and receives its brief. It prints the new pane id.
+  **Do NOT hand-inline these steps as separate `tmux` commands.** When they were inline, a codex
+  master dropped `CD_BRANCH` mid-sequence and the spawned pane came up as an *unbound master* with
+  the wrong context; the one-script-call form is exactly what makes the spawn reliable no matter
+  which engine drives it. (Off-tmux or an unresolved id → the call exits non-zero; fall back to the
+  "Without tmux" manual steps below.)
 
   Notes:
   - **Anchor on `$TMUX_PANE`** (this session's own pane), never the active pane — a bare
@@ -80,9 +66,10 @@ before spawning (see Notes).
     same for `hooks`) so every account shares one conductor install — then any config dir satisfies
     the precondition automatically. Without the account arg the pane inherits the master's own
     `CLAUDE_CONFIG_DIR`.
-  - **Engine (`claude` | `codex`, default `claude`).** Only the `send-keys` line above differs;
-    everything else — pane title, colour, layout, `CD_BRANCH` auto-bind, `.conductor/` state — is
-    engine-agnostic, because the coordination substrate is the filesystem, not any agent runtime.
+  - **Engine (`claude` | `codex`, default `claude`).** Inside `spawn-branch` only the final launch
+    line differs by engine; everything else — pane title, colour, layout, `CD_BRANCH` auto-bind,
+    `.conductor/` state — is engine-agnostic, because the coordination substrate is the filesystem,
+    not any agent runtime.
     Both engines receive **the same text**, produced by `scripts/branch-context.sh` (the single
     source of truth) and delivered through each engine's own `SessionStart` hook; codex implements
     the same `hookSpecificOutput.additionalContext` contract as Claude Code. Three codex-specific

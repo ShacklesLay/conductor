@@ -207,8 +207,39 @@ print(json.dumps({"ts": ts, "from": frm, "to": to, "pointer": ptr, "msg": msg}, 
 PY
     exit 0
     ;;
+  spawn-branch)
+    # spawn-branch <raw $ARGUMENTS> -> resolve branch/engine/account, split a new pane off
+    # $TMUX_PANE, title/stamp/color it, relayout, and launch the engine with CD_BRANCH set so
+    # the branch auto-binds + receives its brief. ONE call: a model driving cd-enter cannot drop
+    # CD_BRANCH or mis-order the multi-step spawn (a codex master did exactly that when the steps
+    # were inline in the command body — the pane came up as an unbound master). Prints the new
+    # pane id on success. Off-tmux / unresolved id -> exit 2 (caller gives manual steps).
+    S="$(bash "$0" resolve-spawn "$*")"; b="${S%%|*}"; rest="${S#*|}"; eng="${rest%%|*}"; acct="${rest#*|}"
+    [ -n "$b" ] || { echo "spawn-branch: could not resolve a branch id from '$*'" >&2; exit 2; }
+    { [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; } || { echo "spawn-branch: not in a tmux pane (TMUX_PANE unset)" >&2; exit 2; }
+    [ -n "$eng" ] || eng="claude"
+    root="$(_cd_proj_root)"
+    np="$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "$root")" || { echo "spawn-branch: split-window failed" >&2; exit 1; }
+    tmux select-pane -t "$np" -T "$b"
+    tmux set -p -t "$np" @cd_branch "$b"
+    c="$(bash "$0" pick-color "$b")"; tmux select-pane -t "$np" -P "fg=colour$c"
+    tmux set -w -t "$np" pane-border-status top
+    bash "$0" relayout "$TMUX_PANE" 2>/dev/null || true
+    prompt='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
+    if [ "$eng" = "codex" ]; then
+      # codex does not self-title its pane (no OSC escape) — stamp @custom_title so its border
+      # shows the decorated title instead of the bare id (claude self-titles live, needs none).
+      st="$(jq -r --arg x "$b" '.branches[$x].stable_title // $x' "$root/.conductor/registry.json" 2>/dev/null || echo "$b")"
+      tmux set -p -t "$np" @custom_title "$st"
+      tmux send-keys -t "$np" "CD_BRANCH='$b'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --dangerously-bypass-hook-trust \"$prompt\"" Enter
+    else
+      tmux send-keys -t "$np" "CD_BRANCH='$b'${acct:+ CLAUDE_CONFIG_DIR='$acct'} claude \"$prompt\"" Enter
+    fi
+    printf '%s\n' "$np"
+    exit 0
+    ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|pick-color <branch-id>|notify-check <text>|notify-log <from> <to> <ptr> <msg>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|pick-color <branch-id>|notify-check <text>|notify-log <from> <to> <ptr> <msg>}" >&2
     exit 2
     ;;
 esac
