@@ -49,6 +49,12 @@ before spawning (see Notes).
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
   PROMPT='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
   if [ "$ENG" = "codex" ]; then
+    # codex does NOT emit an OSC title-set escape the way claude does, so its pane_title never
+    # becomes the branch title (stays the cwd basename). Set @custom_title (the border format's
+    # top priority) to the stable title so a codex pane's border matches claude's decorated look
+    # instead of falling back to the bare id. claude panes need none of this — they self-title live.
+    ST="$(jq -r --arg b "$B" '.branches[$b].stable_title // $b' .conductor/registry.json 2>/dev/null || echo "$B")"
+    tmux set -p -t "$NP" @custom_title "$ST"
     tmux send-keys -t "$NP" "CD_BRANCH='$B'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --dangerously-bypass-hook-trust \"$PROMPT\"" Enter
   else
     tmux send-keys -t "$NP" "CD_BRANCH='$B'${ACCT:+ CLAUDE_CONFIG_DIR='$ACCT'} claude \"$PROMPT\"" Enter
