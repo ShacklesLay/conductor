@@ -46,6 +46,11 @@ read_file() { [ -f "$1" ] && cat "$1" 2>/dev/null || true; }
 
 case "$ROLE" in
   master|master_candidate)
+    # Stamp the master pane with a STABLE id so branches / the explainer sidecar can target it
+    # (find-pane CD-MAIN → cd-notify CD-MAIN). claude overwrites the pane TITLE with its live task
+    # summary, so title-matching drifts off "[CD-MAIN]"; the @cd_branch pane-option does not.
+    # Guarded + best-effort — a tmux hiccup must never block the master session (golden rule).
+    [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && tmux set -p -t "$TMUX_PANE" @cd_branch "CD-MAIN" 2>/dev/null || true
     snap="$(read_file "$CD_DIR/master-snapshot.md")"
     today="$(sed -n '/## Today View/,/## Wave Plan/p' "$CD_DIR/branch-map.md" 2>/dev/null || true)"
     ctx="You are the Conductor MASTER session (control room). Hold only goals, constraints, the branch map, confirmed decisions, risks, and approved summaries. Do NOT read raw branch history; branches return through completion reports. Broad/external reads are firewalled here — delegate them to the Explore subagent (codebase) or cd-research (web/papers). The master NEVER implements: when the user raises implementation-scale work here, route it to a branch (/conductor-cc:cd-branch + brief, then the user opens it via /conductor-cc:cd-enter) — do not edit project files, do not run task runners (e.g. trellis / task.py start), and do not drive implementation subagents from this session, even with a confirmed plan in hand.
@@ -69,7 +74,9 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
     ;;
 
   explainer)
-    ctx="You are the Conductor EXPLAINER sidecar ([CD-E01]). This is a deliberately dirty learning zone for questions, tutorials, and long explanations. You may read across sessions on demand to answer, but your output is NON-AUTHORITATIVE and does NOT merge into the master session by default. Label sources (L0 confirmed snapshot … L3 raw branch history) when it matters."
+    ctx="You are the Conductor EXPLAINER sidecar ([CD-E01]). A deliberately dirty side channel for questions, tutorials, and long explanations — AND light execution. You may read across sessions on demand; explanatory output is NON-AUTHORITATIVE and does NOT merge. Label sources (L0 confirmed snapshot … L3 raw branch history) when it matters.
+
+You MAY also carry out SIMPLE, self-contained doc/code changes the user asks for right here — no branch ceremony, no completion report, no merge. Discipline: (1) SIMPLE & LOW-RISK only — a typo, a one-file tweak, a small doc edit, a quick script fix. Anything multi-file, architectural, risky, or that wants review → stop and tell the user to open a proper branch (/conductor-cc:cd-branch); do NOT do it here. (2) You CANNOT write .conductor/ master records (registry / master-snapshot / conventions / INVARIANTS) — those stay the master's; the guard enforces this. (3) When a change is done, notify the master with a one-line pointer: run /conductor-cc:cd-notify CD-MAIN \"<what changed> + commit-or-path\". That pointer IS your handback — nothing else reaches the master."
     cd_session_context "$ctx" "[CD-E01][sidecar][explainer] Dirty questions"
     ;;
 

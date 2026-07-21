@@ -7,13 +7,19 @@ Environment:
 !`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 The explainer is the project's **one fixed sidecar** for questions, tutorials, and long
-explanations: context-rich, deliberately dirty, **non-authoritative — its output never merges
-into the master by default**, and it gets no Trellis task and no completion report. Use one
-per project; do not create CD-E02. **"One" constrains its identity, not its lifetime: every
-summon hands the user a blank slate.** Its knowledge source is the on-disk `.conductor` state
-(read on demand), not its own chat history — accumulated Q&A junk is exactly the disposable
-content this role exists to absorb. To continue an ongoing discussion, the user just keeps
-typing in the pane; re-running this command means "new question".
+explanations — **plus light execution**: it may also carry out **simple, self-contained
+doc/code changes** the user asks for right there, with no branch ceremony. Its *explanatory*
+output stays **non-authoritative and never merges**; a *change* it makes is real, and it hands
+back by firing a one-line pointer at the master via `/conductor-cc:cd-notify CD-MAIN "<what
+changed> + commit-or-path"` — no completion report, no merge gate. Boundaries (enforced by the
+injected charter + the write-guard): **simple & low-risk only** — a typo, a one-file tweak, a
+small script fix; anything multi-file / architectural / risky → it must send the user to a real
+branch instead. It **cannot** write `.conductor/` master records (registry / snapshot /
+conventions / INVARIANTS). Use one per project; do not create CD-E02. **"One" constrains its
+identity, not its lifetime: every summon hands the user a blank slate.** Its knowledge source is
+the on-disk `.conductor` state (read on demand), not its own chat history. To continue an
+ongoing discussion, the user just keeps typing in the pane; re-running this command means "new
+question".
 
 **If tmux is available**:
 
@@ -55,6 +61,10 @@ Notes:
 - The explainer may read across `.conductor/` state to answer (label source authority when it
   matters: snapshot/today-view = confirmed, briefs = intended, reports = reviewed, raw branch
   history = unconfirmed).
-- It is disposable by design: nothing to merge, nothing to lose — a context-refresh or respawn
-  simply drops it. If a tutorial-grade answer turns out to matter for the project, the USER
-  carries it to the master as a proposed decision — the explainer never pushes.
+- Its *explanations* are disposable: nothing to merge, nothing to lose — a refresh or respawn
+  drops them. If a tutorial-grade answer turns out to matter, the USER carries it to the master
+  as a proposed decision — the explainer never pushes *conclusions*.
+- Its *simple changes* are the exception it now owns: a real edit lands in the repo directly and
+  the explainer pushes a pointer to the master via `/conductor-cc:cd-notify CD-MAIN "…"`. That
+  keeps the sidecar as a lightweight fast-path for trivia the master shouldn't spin a branch for —
+  while anything non-trivial still goes to a real branch (it is charged to self-escalate).
