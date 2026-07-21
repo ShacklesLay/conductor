@@ -22,10 +22,11 @@ codex reads hooks from the codex home, not from the project, so this is a one-ti
 
 ```bash
 CH="${CODEX_HOME:-$HOME/.codex}"
-HOOK="$(pwd)/codex/session-start.sh"          # absolute path required
+DIR="$(pwd)/codex"                            # absolute paths required
 cp "$CH/hooks.json" "$CH/hooks.json.bak"      # if you already have hooks
-jq --arg cmd "$HOOK" \
-   '.hooks.SessionStart = [{"hooks":[{"type":"command","command":$cmd,"timeout":10}]}]' \
+jq --arg ss "$DIR/session-start.sh" --arg stop "$DIR/stop-wip-nudge.sh" \
+   '.hooks.SessionStart = [{"hooks":[{"type":"command","command":$ss,"timeout":10}]}]
+  | .hooks.Stop         = [{"hooks":[{"type":"command","command":$stop,"timeout":10}]}]' \
    "$CH/hooks.json" > /tmp/h.json && mv /tmp/h.json "$CH/hooks.json"
 ```
 
@@ -59,10 +60,23 @@ Fixed by stamping the `@cd_branch` **tmux pane option** at spawn and matching on
 conductor's own metadata, which no agent CLI touches. Title matching remains as a fallback for
 panes spawned before the change.
 
-## Known gap
+## Stop hook — wip-nudge (ported)
 
-codex has **no `Stop` event** (its hooks are `PreToolUse` / `PermissionRequest` / `PostToolUse` /
-`PreCompact` / `PostCompact` / `SessionStart` / `SubagentStart` / `SubagentStop` /
-`UserPromptSubmit`). `stop-wip-nudge.sh` therefore has no counterpart on codex branches: they get
-the wip/ledger discipline from the injected text, but not the periodic "your wip.md is stale"
-nudge. A `PostToolUse` counter could approximate it if that turns out to matter in practice.
+codex **does** have a top-level `Stop` event. (An earlier note here claimed it did not — that was
+an enumeration error: the codex binary carries a `stop.command.{input,output}` schema whose
+`hook_event_name` const is `"Stop"`, sitting right beside `subagent-stop`. Full codex hook set is
+**10** events: `PreToolUse` / `PermissionRequest` / `PostToolUse` / `PreCompact` / `PostCompact` /
+`SessionStart` / **`Stop`** / `SubagentStart` / `SubagentStop` / `UserPromptSubmit`.)
+
+Its `Stop` contract mirrors Claude Code's — verified against the codex binary 2026-07-21: input
+carries `session_id` / `cwd` / `transcript_path` / `stop_hook_active`; output accepts
+`{decision:"block", reason}`. So `stop-wip-nudge.sh` — the "your wip.md is stale, checkpoint now
+while the cache is warm" nudge — ports with **one** engine-specific change: how you count tool-calls
+in the un-checkpointed transcript tail. codex rollout JSONL records a tool call as a `response_item`
+whose `payload.type` is `custom_tool_call` or `function_call`; Claude uses `assistant` / `tool_use`.
+
+The shared logic (checkpoint rebase, 20-action threshold, 30-min cooldown, block output) lives in
+`../claude-code/scripts/wip-nudge.sh`; `codex/stop-wip-nudge.sh` and the claude
+`stop-wip-nudge.sh` are both thin shims that exec it with their engine name. Registered under the
+`Stop` event in `$CODEX_HOME/hooks.json` (see Install). codex has no `SessionEnd`, but `Stop` (fires
+at each turn end) is the one the nudge needs.
