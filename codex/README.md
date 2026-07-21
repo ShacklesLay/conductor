@@ -24,16 +24,31 @@ codex reads hooks from the codex home, not from the project, so this is a one-ti
 CH="${CODEX_HOME:-$HOME/.codex}"
 DIR="$(pwd)/codex"                            # absolute paths required
 cp "$CH/hooks.json" "$CH/hooks.json.bak"      # if you already have hooks
-jq --arg ss "$DIR/session-start.sh" --arg stop "$DIR/stop-wip-nudge.sh" \
+jq --arg ss "$DIR/session-start.sh" --arg stop "$DIR/stop-wip-nudge.sh" --arg mg "$DIR/pretooluse-mergegate.sh" \
    '.hooks.SessionStart = [{"hooks":[{"type":"command","command":$ss,"timeout":10}]}]
-  | .hooks.Stop         = [{"hooks":[{"type":"command","command":$stop,"timeout":10}]}]' \
+  | .hooks.Stop         = [{"hooks":[{"type":"command","command":$stop,"timeout":10}]}]
+  | .hooks.PreToolUse   = [{"hooks":[{"type":"command","command":$mg,"timeout":10}]}]' \
    "$CH/hooks.json" > /tmp/h.json && mv /tmp/h.json "$CH/hooks.json"
 ```
 
-The hook is a silent no-op for every codex session that is not a branch pane (no `CD_BRANCH`, no
-`.conductor/` above cwd, no brief), so installing it machine-wide is safe.
+All three hooks are silent no-ops outside their trigger (`SessionStart`/`Stop` do nothing unless
+the session is a conductor branch pane; `PreToolUse` merge-gate does nothing unless a `.merge-lock`
+is set in a `.conductor/` above cwd), so installing them machine-wide is safe.
 
 Then: `/conductor-cc:cd-enter <branch-id> codex`
+
+## Merge gate (PreToolUse) — cd-merge on codex
+
+The claude side blocks a master from editing `master-snapshot.md` to *complete* a merge before the
+branch's report is verified (`report.approved` sentinel), via a claude PreToolUse guard. codex has
+its own `PreToolUse` event, so `codex/pretooluse-mergegate.sh` ports that enforcement: during an
+active merge (lock set, no sentinel) it **denies** any tool call whose `tool_input` references
+`master-snapshot.md` — including codex's `apply_patch`/shell edits (it text-matches the serialized
+input, since codex has no clean `file_path` like claude's Edit/Write). So a codex master's cd-merge
+is now enforced, not just self-disciplined: verify (spawn a codex sub-agent, or inline) → `touch
+report.approved` → then edit the snapshot. **Trust caveat:** codex silently skips an untrusted hook,
+so the gate only bites for a codex master started with `--dangerously-bypass-hook-trust` (how
+`cd-enter` spawns panes) or one that has trusted the hook in `config.toml`.
 
 ## Three measured gotchas
 
