@@ -5,122 +5,148 @@
 ![Clean master](https://img.shields.io/badge/master-clean-2ea44f)
 ![Dirty sidecar](https://img.shields.io/badge/dirty_sidecar-welcome-f9c74f)
 ![Interactive branches](https://img.shields.io/badge/branches-interactive-3b82f6)
-![Dispatch room](https://img.shields.io/badge/dispatch-routing_room-06b6d4)
-![Dependency-aware](https://img.shields.io/badge/order-dependency_aware-f97316)
+![tmux panes](https://img.shields.io/badge/branches-tmux_panes-06b6d4)
+![Single source](https://img.shields.io/badge/commands-single_source-f97316)
 ![Explicit merge gate](https://img.shields.io/badge/merge-explicit_only-ef4444)
-![Codex + Claude Code](https://img.shields.io/badge/works_with-Codex_%2B_Claude_Code-8b5cf6)
+![Claude Code + Codex](https://img.shields.io/badge/engines-Claude_Code_%2B_Codex-8b5cf6)
 
-Conductor is a context hygiene and interactive branch orchestration skill for long-running AI work. The protocol is tool-agnostic; this repository includes a Codex-compatible skill folder, a Claude Code-native plugin adapter, and one-shot prompts for Codex or Claude Code.
+> **This is a fork.** Conductor started as [Jinghao67/conductor](https://github.com/Jinghao67/conductor)
+> — a tool-agnostic *protocol* for keeping long AI projects sane. This repository
+> ([ShacklesLay/conductor](https://github.com/ShacklesLay/conductor)) has since diverged
+> substantially: it is now a **multi-engine, single-source, tmux-native** orchestration
+> system that runs live inside real Claude Code and Codex sessions. If you read the upstream
+> README expecting a Trellis integration and a `conductor.yaml` registry, note that this fork
+> **replaced both**. See [What this fork changed](#what-this-fork-changed).
 
-Conductor treats a long project like an orchestra. You and the master session stay at the podium with the score: the goal, constraints, decisions, and shape of the whole piece. The dispatch room decides which parts should play now and which must wait. Each branch takes its own part, the explainer sidecar becomes the rehearsal room for questions and false starts, and only the passages worth keeping are written back into the score.
+Conductor is a **context-hygiene and interactive-branch-orchestration** layer for long-running
+AI work. It keeps one **master session** clean — holding only goals, constraints, the branch
+registry, decisions, and approved summaries — while the messy work (exploration, implementation,
+research, review, learning) happens in separate **interactive branch sessions** you can actually
+enter and steer. Branch context only returns to the master through a **completion report** and a
+**user-approved merge**.
 
-It keeps the **master session** clean, cues **interactive branch sessions** for detailed work, reserves a **dispatch session** for session-planning debate, and keeps a deliberately **dirty sidecar** where users can ask all the questions that would otherwise poison the master context. Branch context only returns to the master session through a completion report and a user-approved merge.
+Think of a long project as an orchestra. You and the master session stay at the podium with the
+score. Each branch plays its own part in its own tmux pane; a deliberately **dirty explainer
+sidecar** absorbs the questions and false starts that would otherwise poison the master context;
+and only the passages worth keeping get written back into the score.
 
 ## Why Conductor
 
-Most AI workflows do not fail because the model cannot do the work. They fail because everything lands in one overloaded conversation:
+Most AI workflows do not fail because the model cannot do the work. They fail because everything
+lands in one overloaded conversation: requirement interviews, exploratory branches, implementation
+detail, failed attempts, long explanations, review notes, final process docs. Once the master
+thread is polluted, you can no longer see the project.
 
-- requirement interviews
-- exploratory branches
-- implementation details
-- failed attempts
-- long explanations
-- review notes
-- final process documentation
+Conductor gives each of those a dedicated place, and enforces the boundaries with harness hooks
+(not just prose the model is asked to follow).
 
-Even after workflows like Superpowers or grill-me, users may still not fully understand every part of their own project. That is normal. Conductor gives that uncertainty a dedicated place: a dirty explainer sidecar for deep questions, tutorials, and repeated clarification, while the master session stays useful as the project control room.
+## What this fork changed
 
-## What It Protects
+Relative to upstream, this fork is not a cosmetic patch — the coordination substrate and the
+engine story are different:
 
-| Area | What happens | Why it matters |
+| Area | Upstream | This fork |
 | --- | --- | --- |
-| Clean master | The master session keeps only goals, constraints, branch registry, decisions, risks, and approved summaries. | You can always return to the project overview without digging through noisy execution history. |
-| Dirty sidecar | A dedicated explainer session absorbs long explanations, background learning, and "I do not fully understand this yet" questions. | Users can learn freely without contaminating the master session. |
-| Omniscient explainer | The dirty explainer may read across all session contexts on demand, while labeling which sources are confirmed or branch-local. | It can answer project-wide questions without becoming an authority that rewrites the master session. |
-| Dispatch room | A fixed routing session discusses whether to open new sessions, whether work is parallel or serial, and which wave should run next. | The master session avoids being polluted by meta-discussion about session planning. |
-| Interactive branches | Subagents are user-enterable sessions, not invisible background workers. | You can steer, question, and refine each branch without manually reopening sessions or reconstructing context. |
-| Stable session names | Every session gets a stable ID and title such as `[CD-001][W1][task] First confirmed branch`. | You can recognize every thread from the session list. |
-| Automatic branch briefs | Conductor prepares the right starting context for each branch. | The user does not have to repeatedly paste goals, constraints, and hand-written context. |
-| Dependency-aware waves | Conductor decides which branches can run now and which must wait for earlier outputs. | Work starts in the right order instead of pretending every subagent can run in parallel. |
-| Explicit merge gate | A branch only returns through a completion report after user-confirmed completion. | The master context grows through deliberate knowledge, not accidental context spillover. |
-| Visual registry | Branch maps, snapshots, and Trellis-compatible metadata track where work lives. | The process becomes auditable, recoverable, and easier to roll back. |
+| **Persistence / registry** | `conductor.yaml` + optional Trellis `task.json.meta.conductor` | A single machine-readable `.conductor/registry.json`, rendered to a human `branch-map.md` by [`registry.py`](claude-code/scripts/registry.py). No `conductor.yaml`, no Trellis coupling. |
+| **Trellis** | First-class integration (parent/child tasks, `implement.jsonl`/`check.jsonl`) | **Dropped.** Trellis is treated as an external task-runner; the master `PreToolUse` guard actively refuses to run `trellis`/`task.py` in the master session and routes the work to a branch. |
+| **Branches** | Conceptual "user-enterable sessions" | Real **tmux panes** spawned beside the master (`cd-tmux.sh`), each seeded with its brief by a `SessionStart` hook. |
+| **Engines** | Claude Code adapter *or* Codex skill, driven separately | **One master, mixed engines.** A single master orchestrates Claude Code *and* Codex branch panes over tmux; the registry carries an `engine` field; both engines share one branch-context source of truth. See [`codex/README.md`](codex/README.md). |
+| **Commands** | Two hand-maintained command sets that can drift | **Single source.** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) generates *both* the Claude slash-commands and the Codex skills. Generated files carry an `AUTO-GENERATED … DO NOT EDIT` header. See [`commands-src/README.md`](commands-src/README.md). |
+| **Enforcement** | Protocol rules in prose | Live harness hooks: `SessionStart` injects the brief + cross-branch invariants; a `Stop` hook nudges you to checkpoint `wip.md`; `PreToolUse` guards firewall the master and gate merges. |
+| **Docs governance** | A README + a review checklist | A "graduation" docs system (`docs/`): one source-of-truth tree with categories, dated snapshots, and a `docs_tool.py` linter. See [`docs/README.md`](docs/README.md). |
 
-## Repository Layout
+The **protocol** (clean master, interactive branches, dirty explainer, dependency-aware waves,
+explicit merge gate) is inherited from upstream and still holds. The **machinery** underneath it
+was rebuilt.
+
+## Mental model
+
+| Piece | What it holds | Why |
+| --- | --- | --- |
+| **Clean master** (`[CD-MAIN][master]`) | Goals, constraints, branch registry, confirmed decisions, risks, approved summaries. | You can always return to the project overview without digging through execution noise. Broad/external reads here are firewalled — delegate them to a branch or a research subagent. |
+| **Interactive branch** (`[CD-001][W1][role]`) | One bounded task, in its own tmux pane, seeded with a brief. | You can enter, question, and steer each branch — it is not an invisible background worker. |
+| **Dirty explainer** (`[CD-E01][sidecar]`) | Long explanations, background learning, "I don't fully get this yet" questions. | Learn freely without contaminating the master. It may read across sessions on demand, but is non-authoritative and never merges by default. |
+| **Dispatch** (`[CD-DISPATCH][routing]`, optional) | "Should we open a session? parallel or serial? which wave next?" | Keeps session-planning meta-debate out of the master. |
+| **Wave plan** | Which branches can run now vs. must wait on a prerequisite. | Work starts in the right order instead of pretending every branch is parallel. |
+| **Merge gate** | A branch returns only through a completion report, after you confirm. | The master grows through deliberate knowledge, not accidental context spillover. |
+
+## Repository layout
 
 ```text
 .
-├── README.md
-├── README.zh-CN.md
-├── claude-code/
+├── README.md / README.zh-CN.md      # this file (EN authoritative) + zh mirror
+├── commands-src/                    # ⭐ SINGLE SOURCE for every cd-* command
+│   ├── cd-<x>.body.md               #   engine-neutral instructions
+│   ├── cd-<x>.meta.yaml             #   frontmatter + per-engine preamble + path substitution
+│   └── README.md                    #   single-source SOP (read before editing any command)
+├── sync-commands.sh                 # generator: commands-src/ → claude commands + codex skills
+├── claude-code/                     # Claude Code adapter (directory-source plugin, live-loaded)
 │   ├── .claude-plugin/plugin.json
-│   ├── commands/
-│   ├── hooks/
-│   ├── scripts/
-│   └── skills/conductor-cc/
-├── codex/
-│   ├── README.md          # codex branch adapter (run codex-driven branches)
-│   └── session-start.sh   # codex SessionStart hook → injects branch context
-├── docs/
-│   ├── AI_INSTALL.zh.md
-│   ├── DESIGN.zh.md
-│   └── REVIEW_CHECKLIST.zh.md
-├── examples/
-│   ├── branch-map.md
-│   ├── conductor.yaml
-│   └── trellis-task-meta.json
-├── prompts/
-│   ├── install-with-claude-code.md
-│   └── install-with-codex.md
-├── scripts/
-│   └── install.sh
-└── skills/
-    └── conductor/
-        ├── SKILL.md
-        ├── agents/openai.yaml
-        └── references/
-            ├── branch-brief-template.md
-            ├── branch-map-template.md
-            └── completion-report-template.md
+│   ├── commands/cd-*.md             #   AUTO-GENERATED from commands-src/ — do not hand-edit
+│   ├── hooks/hooks.json
+│   ├── scripts/                     #   the ONE canonical script home (registry.py, cd-tmux.sh,
+│   │                                #   session-start.sh, branch-context.sh, *-nudge.sh, guards)
+│   └── skills/conductor-cc/         #   the conductor-cc protocol skill + reference templates
+├── codex/                           # Codex engine adapter (run codex-driven branch panes)
+│   ├── README.md                    #   install + the three measured gotchas + merge gate
+│   ├── session-start.sh             #   codex SessionStart hook → injects branch context
+│   ├── stop-wip-nudge.sh            #   codex Stop hook → wip checkpoint nudge
+│   └── pretooluse-mergegate.sh      #   codex merge gate (parity with claude)
+├── skills/                          # Codex skills: conductor (protocol) + cd-* (AUTO-GENERATED)
+│   └── cd-*/ , conductor/
+├── scripts/install.sh               # installs the codex skills into $CODEX_HOME/skills
+└── docs/                            # graduation docs system (design, install, checklist, tooling)
+    ├── DESIGN.zh.md                 #   architecture + the real .conductor/ model
+    ├── AI_INSTALL.zh.md             #   hand-the-install-to-an-AI guide
+    ├── REVIEW_CHECKLIST.zh.md
+    └── README.md / INDEX.md / docs_tool.py
 ```
+
+The **runtime state** (registry, briefs, wip/ledger, completion reports) does not live here — it
+lives in each consuming project's `.conductor/` directory, created by `/conductor-cc:cd-init`.
 
 ## Install
 
-### Codex Skill
+Full, reproducible steps — including the one plugin-cache gotcha that silently breaks hooks —
+are in **[`docs/AI_INSTALL.zh.md`](docs/AI_INSTALL.zh.md)**. The short version:
 
-Copy the skill folder into your Codex skills directory:
+### Claude Code (the primary path)
 
-```bash
-cp -R skills/conductor ~/.codex/skills/conductor
-```
-
-Or run the local installer from the repository root:
-
-```bash
-bash scripts/install.sh
-```
-
-Then start a new Codex session and invoke:
-
-```text
-Use $conductor to keep this as the clean master session, create named branch cards before opening sessions, use CD-DISPATCH for routing debate, use CD-E01 as a context-rich dirty explainer, and merge only approved completion reports.
-```
-
-### Claude Code Plugin
-
-Claude Code users can use the native adapter under [`claude-code/`](claude-code/). It ports Conductor into Claude Code slash commands and hooks, so the same protocol is enforced by the Claude Code harness:
+`conductor-cc` is a **directory-source plugin**: Claude Code live-loads the slash-commands from
+`claude-code/commands/`, so there is no per-command install step.
 
 ```bash
 claude plugin validate ./claude-code
 claude --plugin-dir ./claude-code
 ```
 
-Then, inside a project, run `/cd-init` to make the current Claude Code session the Conductor master.
+Then, inside a project, run `/conductor-cc:cd-init` to make the current Claude Code session the
+Conductor master.
+
+> ⚠ **Hooks are loaded from the install cache, not the source.** Editing a hook under
+> `claude-code/scripts/` or `claude-code/hooks/` does **not** take effect until it is synced into
+> the plugin cache (`<config>/plugins/cache/…/conductor-cc/<ver>/`). Commands live-render from
+> source; hooks do not. [`docs/AI_INSTALL.zh.md`](docs/AI_INSTALL.zh.md) shows the correct wiring
+> (and the symlink-the-cache-to-source fix).
+
+### Codex skills
+
+Codex discovers skills from a machine-level root, so the Codex side needs an install step:
+
+```bash
+bash scripts/install.sh    # installs `conductor` + every cd-* skill into $CODEX_HOME/skills
+```
+
+Then start a **new** Codex session (skills are cataloged at session start) and drive it with the
+`$conductor` protocol skill, or use the individual `$cd-*` commands.
 
 ### Codex branch adapter (multi-engine branches)
 
-The two sections above install Conductor so an agent can *drive* it (be the master / a user). This is different: it lets a **codex-driven pane run as a branch** under a Claude Code (or codex) master, so one master can orchestrate a mix of Claude Code and codex branches over tmux panes.
-
-It is a one-time, machine-level hook install (codex reads hooks from the codex home, not the repo). See [`codex/README.md`](codex/README.md) for the exact steps and the three measured gotchas (hook trust fails silently, dual codex home, codex has no `Stop` event). Once installed:
+The two steps above let an agent *drive* Conductor. This is different: it lets a **codex-driven
+pane run as a branch** under a master, so one master can orchestrate a mix of Claude Code and
+Codex branches. It is a one-time, machine-level hook install (codex reads hooks from the codex
+home, not the repo). See **[`codex/README.md`](codex/README.md)** for the steps and the three
+measured gotchas. Once installed:
 
 ```text
 /conductor-cc:cd-enter <branch-id> codex
@@ -128,24 +154,15 @@ It is a one-time, machine-level hook install (codex reads hooks from the codex h
 
 `cd-enter` checks the hook is present when it spawns a codex pane and warns if not.
 
-## AI-Assisted Install
+## Core protocol
 
-You can also hand the installation to Codex or Claude Code with a one-shot prompt:
-
-- [Install with Codex](prompts/install-with-codex.md)
-- [Install with Claude Code](prompts/install-with-claude-code.md)
-
-Paste the whole prompt into the target AI coding agent. The prompts already point to this repository.
-
-## Core Protocol
-
-Conductor follows a few hard rules:
+Conductor follows a few hard rules (engine-neutral — enforced by hooks where the harness allows):
 
 1. The master session owns global context only.
 2. Conductor creates visible branch cards before opening real sessions.
 3. Every session must have a stable title, purpose card, expected output, and return condition.
-4. Branch sessions are interactive threads, not one-shot background agents.
-5. Branches receive only a brief, approved summaries, explicit file references, and messages inside their own thread.
+4. Branch sessions are interactive threads (real tmux panes), not one-shot background agents.
+5. Branches receive only a brief, approved summaries, explicit file references, and messages in their own thread.
 6. Branches are not assumed parallel; Conductor plans dependency-aware waves before opening threads.
 7. The dispatch session handles session-planning debate and returns only final routing decisions to the master.
 8. Completion reports are generated only after the user confirms branch completion.
@@ -153,9 +170,9 @@ Conductor follows a few hard rules:
 10. Explainer branches default to no merge, even though the explainer may read across all session contexts on demand.
 11. Branch-local global decisions must be confirmed in the master session.
 
-## Session Naming
+## Session naming
 
-Conductor uses stable titles so the thread list stays navigable. The initial open sessions should stay small: usually the clean master, the optional dispatch room, the dirty explainer, and the first user-confirmed branch.
+Conductor uses stable titles so the thread list stays navigable:
 
 ```text
 [CD-MAIN][master] Project control room
@@ -164,65 +181,22 @@ Conductor uses stable titles so the thread list stays navigable. The initial ope
 [CD-001][W1][task] First confirmed branch
 ```
 
-Do not put mutable status such as `active`, `done`, or `blocked` in the title. Status belongs in the branch map and Today View.
+Do not put mutable status (`active`, `done`, `blocked`) in the title — status belongs in the
+branch map and Today View. Replace `task` / `First confirmed branch` with the real role and
+purpose from the confirmed branch card. Later branches such as `[CD-002][W1][review] Risk check`
+start as planned cards, not open sessions; a card becomes a session only after the user confirms it.
 
-Replace `task` and `First confirmed branch` with the actual role and purpose from the confirmed branch card. Later branches such as `[CD-002][W1][review] Risk check` or `[CD-003][W2][implement] Prototype implementation` should start as planned branch cards, not open sessions. A card becomes a session only after the user confirms the card, stable title, purpose, output, and return condition.
+## Documentation
 
-## Trellis Best Practice
+- [`docs/DESIGN.zh.md`](docs/DESIGN.zh.md) — architecture, the real `.conductor/` model, state machine, waves, multi-engine.
+- [`docs/AI_INSTALL.zh.md`](docs/AI_INSTALL.zh.md) — install (hand it to an AI, or do it yourself), including the plugin-cache gotcha.
+- [`commands-src/README.md`](commands-src/README.md) — how to change a command (single-source SOP).
+- [`codex/README.md`](codex/README.md) — the Codex engine adapter and its measured gotchas.
+- [`docs/README.md`](docs/README.md) — the graduation docs governance system.
 
-With Trellis, Conductor maps naturally onto parent and child tasks:
+## Fork status & license
 
-- parent/root task: master session
-- dispatch session: sidecar routing thread, not a Trellis child task by default
-- child task: interactive branch
-- Codex / Claude Code thread: user-enterable conversation for the branch
-- explainer sidecar: dirty context-rich explanation thread, not a Trellis child task by default
-- `branch-map.md`: human-readable branch view
-- `task.json.meta.conductor`: minimal machine-readable binding
-- dependency fields: `execution_wave`, `depends_on`, `unblocks`, `gate_condition`
-
-Conductor should prefer Trellis task scripts for parent/child relationships and should not use `implement.jsonl` or `check.jsonl` as a dumping ground for branch chat history.
-
-## Grill-me (or grill-me-docs) + Trellis Workflow
-
-Conductor is especially useful when paired with grill-me (or grill-me-docs) and Trellis:
-
-| Tool | Role |
-| --- | --- |
-| `grill-me` (or `grill-me-docs`) | Interrogate the idea until goals, non-goals, constraints, and acceptance criteria are clear. |
-| `Conductor` | Route context into the clean master, interactive branches, dirty explainer sidecar, or merge flow. |
-| `Trellis` | Persist the structure as parent/child tasks and keep branch artifacts discoverable. |
-
-Recommended flow:
-
-1. Start with grill-me (or grill-me-docs) in the master session.
-2. When multiple independent directions appear, enable Conductor.
-3. If session planning becomes multi-turn, open `[CD-DISPATCH][routing] Branch planning` and keep routing debate out of the master session.
-4. Run a dependency pass before opening threads: identify what can run now, what must wait, and what gate unlocks the next wave.
-5. Create branch cards before creating real sessions.
-6. Map the master session to a Trellis parent/root task.
-7. Map current-wave interactive branches to Trellis child tasks and user-enterable AI coding threads.
-8. Keep dependent branches as planned or blocked until their prerequisites are done.
-9. Keep `[CD-E01][sidecar][explainer] Dirty questions` outside Trellis child tasks by default, but allow it to read relevant context across all sessions on demand.
-10. Generate completion reports only after the user confirms a branch is done.
-11. Merge only the approved compressed report back into the master session.
-
-Copyable starter prompt:
-
-```text
-Use $grill-me (or $grill-me-docs) first if the requirements are still unclear. Once the work splits into multiple directions, enable $conductor.
-
-Treat this session as [CD-MAIN][master] Project control room. Keep only goals, constraints, the branch map, confirmed decisions, risks, snapshots, and approved summaries here.
-
-Create branch cards before opening sessions. Each card must include stable title, purpose, allowed context, expected output, dependencies/wave, completion criteria, and return condition. Open only user-confirmed current-wave branches, with at most two active interactive branches; keep later branches planned or blocked.
-
-Use stable names: [CD-DISPATCH][routing] Branch planning only when routing debate needs its own thread, [CD-E01][sidecar][explainer] Dirty questions as the single dirty explainer, and branch titles like [CD-001][W1][task] First confirmed branch with the real role and purpose substituted.
-
-Run a dependency pass before opening branches. Branches are user-interactive and receive only their branch brief plus approved master context. The explainer may read relevant context across sessions for questions, but is non-authoritative and no-merge by default.
-
-After I confirm a branch is complete, generate its completion report. Ask before merging; merge only my approved compressed summary into master. If I am using Trellis, persist the branch map, parent/child tasks, and task.json.meta.conductor fields without dumping raw chat into implement.jsonl or check.jsonl.
-```
-
-## Status
-
-Initial public draft. License is intentionally left TBD.
+This is OpenMOSS's internal working fork of [Jinghao67/conductor](https://github.com/Jinghao67/conductor),
+used to orchestrate long-running research projects. Licensed under **MIT** (see [`LICENSE`](LICENSE)),
+matching upstream: the original author's copyright notice is retained and the fork's modifications are
+added under the same MIT terms.

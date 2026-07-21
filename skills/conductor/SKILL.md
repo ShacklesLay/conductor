@@ -9,7 +9,7 @@ description: Use when a complex task needs dependency-aware interactive branches
 
 `conductor` is a context isolation and branch registry protocol. It keeps one master session clean while messy exploration, implementation, research, review, or learning happens in separate user-interactive branch sessions.
 
-Use it to decide whether a request belongs in the master session, an interactive branch, an explainer sidecar, or a merge flow. It does not replace Trellis executors or other workflow agents; it governs how branches are created, tracked, completed, and optionally merged.
+Use it to decide whether a request belongs in the master session, an interactive branch, an explainer sidecar, or a merge flow. It does not replace task executors or other workflow agents; it governs how branches are created, tracked, completed, and optionally merged.
 
 ## Core Rules
 
@@ -185,7 +185,7 @@ Create branches only after user confirmation. First show:
 - dependencies, unblocks, and gate condition
 - expected artifact
 - completion criteria
-- whether it needs a Trellis child task, an AI coding thread, or both
+- whether it opens now as a branch pane or stays planned/blocked on a prerequisite
 
 Create only current-wave branches by default. Do not create all planned branch threads at once unless the user explicitly requests that.
 
@@ -244,66 +244,28 @@ Each branch brief should record:
 
 When the master snapshot changes in a way that affects an active branch, mark that branch stale and ask whether to refresh its brief. Do not silently sync hidden context.
 
-## Trellis Best Practice
+## Persistence (`.conductor/`)
 
-With Trellis, map `conductor` like this:
+Conductor state is plain files in the project's `.conductor/` directory (created by `cd-init`), not Trellis and not `conductor.yaml`:
 
-- master session: parent/root task
-- dispatch session: sidecar AI coding thread for branch planning; not a Trellis child task by default
-- interactive branch: Trellis child task plus a user-enterable AI coding thread
-- explainer: sidecar AI coding thread, not a Trellis child task by default
-- branch map: parent task `branch-map.md`
-- machine binding: `task.json.meta.conductor`
+- `registry.json` — the machine-readable source of truth. Top keys: `master`, `waves`, `branches`, `snapshots`. Each branch is `id → {title, type, role, status, execution_wave, depends_on, unblocks, stale, …}`.
+- `branch-map.md` — human-readable view, rendered FROM `registry.json`. Do not hand-edit it.
+- `branches/<CD-NNN>/` — `brief.md`, `wip.md`, `ledger.md`, `completion-report.md`, and a `reviews/` dir for mid-task artifacts.
+- `bindings/<session-id>.json` — which session is which branch.
 
-Prefer Trellis scripts such as `task.py create --parent` or `task.py add-subtask` for parent/child relationships. Do not manually edit `parent` or `children` unless Trellis scripts are unavailable or fail.
+Author `registry.json` content per the rules above (add branches, set states); the branch map re-renders automatically. Use `references/branch-map-template.md` only as a shape reference.
 
-Use `task.json.meta.conductor` only for small machine-readable fields:
-
-```json
-{
-  "conductor": {
-    "branch_id": "CD-001",
-    "branch_type": "branch",
-    "interaction_mode": "user_interactive",
-    "role": "research",
-    "parent_branch_id": "CD-MAIN",
-    "thread_id": "thr_xxx",
-    "branch_brief_path": ".trellis/tasks/example/branch-brief.md",
-    "completion_report_path": ".trellis/tasks/example/completion-report.md",
-    "status": "active",
-    "brief_version": 1,
-    "based_on_snapshot_id": "snap-2026-06-03-001",
-    "execution_wave": 1,
-    "depends_on": [],
-    "unblocks": ["CD-002"],
-    "start_policy": "current_wave_only",
-    "gate_condition": "completion_report_ready",
-    "merge_policy": "explicit_user_confirm"
-  }
-}
-```
-
-Do not add branch briefs, completion reports, or raw conversation summaries to `implement.jsonl` or `check.jsonl` by default. Those files are for Trellis execution/check context and should be touched only when the user confirms the branch artifact must become implementation or check context.
-
-## Non-Trellis Fallback
-
-If Trellis is not available, maintain:
-
-- `conductor.yaml` as the machine-readable registry
-- `branch-map.md` as the human-readable snapshot
-- Mermaid inside `branch-map.md` for visualization
-
-Use `references/branch-map-template.md` when creating or refreshing the map.
+Trellis and `task.py` are external task-runners and are NOT part of this model. Do not create Trellis child tasks, do not maintain a `conductor.yaml`, and do not write branch briefs, completion reports, or conversation summaries into `implement.jsonl` / `check.jsonl`.
 
 ## When To Stop And Summarize
 
-When the user asks for a Trellis-ready summary or before implementation begins, provide:
+When the user asks for a handoff-ready summary or before implementation begins, provide:
 
 - goal and non-goals
 - user flow
 - routing rules
 - branch states
-- Trellis mapping or fallback registry
+- registry (`.conductor/registry.json`) and branch map
 - acceptance criteria
 - risks
 - open questions

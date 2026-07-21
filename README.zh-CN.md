@@ -5,157 +5,160 @@
 ![干净主干](https://img.shields.io/badge/master-clean-2ea44f)
 ![脏解释分支](https://img.shields.io/badge/dirty_sidecar-welcome-f9c74f)
 ![可交互分支](https://img.shields.io/badge/branches-interactive-3b82f6)
-![调度室](https://img.shields.io/badge/dispatch-routing_room-06b6d4)
-![依赖顺序](https://img.shields.io/badge/order-dependency_aware-f97316)
+![tmux panes](https://img.shields.io/badge/branches-tmux_panes-06b6d4)
+![单一源](https://img.shields.io/badge/commands-single_source-f97316)
 ![显式合并](https://img.shields.io/badge/merge-explicit_only-ef4444)
-![Codex + Claude Code](https://img.shields.io/badge/works_with-Codex_%2B_Claude_Code-8b5cf6)
+![Claude Code + Codex](https://img.shields.io/badge/engines-Claude_Code_%2B_Codex-8b5cf6)
 
-Conductor 是一个用于长周期 AI 工作的上下文卫生和交互式分支编排 skill。它的协议本身不绑定工具；这个仓库提供了 Codex-compatible skill 文件夹、Claude Code-native plugin 适配层，也提供了给 Codex 或 Claude Code 的 one-shot 安装 prompt。
+> **这是一个 fork。** Conductor 最初是 [Jinghao67/conductor](https://github.com/Jinghao67/conductor)
+> —— 一个工具无关的、让长周期 AI 项目保持理智的*协议*。本仓库
+> ([ShacklesLay/conductor](https://github.com/ShacklesLay/conductor)) 已在其上大幅分化:如今它是一个
+> **多引擎、单一源、tmux 原生**的编排系统,直接跑在真实的 Claude Code 和 Codex 会话里。如果你带着上游
+> README 的印象(以为有 Trellis 集成和 `conductor.yaml` registry),请注意本 fork **把这两者都替换掉了**。
+> 见 [本 fork 改了什么](#本-fork-改了什么)。
 
-Conductor 把一个长项目当作一支乐队来指挥。你和 master session 站在指挥台前，手里只保留总谱：目标、约束、决策和全局结构。dispatch room 决定哪些声部现在进场、哪些必须等待。每个分支负责自己的声部；explainer sidecar 像排练室，容纳追问、试错和临时理解；真正值得留下的片段，才会被整理后写回总谱。
+Conductor 是一个用于长周期 AI 工作的**上下文卫生 + 交互式分支编排**层。它让一个 **master session** 保持
+干净 —— 只保留目标、约束、分支 registry、决策和已批准摘要 —— 而把混乱的活(探索、实现、调研、审阅、学习)
+拆到一个个你能真正进入、能纠偏的**交互式分支 session**。分支内容只有经过 **completion report** 和
+**用户批准的合并**,才回到 master。
 
-它保护的是**干净的 master session**，不是单纯的“干净分支”：主 session 只保留全局目标、约束、决策、分支图和已批准摘要；复杂执行和探索进入可交互分支；是否开 session、并行还是串行这类调度争论进入固定的 dispatch session；用户不懂、想细问、想让 AI 详细解释的内容进入一个刻意预留的**脏解释分支**。分支内容只有在用户确认完成，并批准合并后，才会以 completion report 的形式回到 master session。
+把一个长项目想象成一支乐队。你和 master session 站在指挥台前,手里只有总谱。每个分支在自己的 tmux pane
+里演奏自己的声部;一个刻意预留的**脏解释 sidecar** 吸收那些本会污染 master 的追问和试错;只有真正值得留下的
+片段,才会被写回总谱。
 
 ## 为什么叫 Conductor
 
-很多 AI 工作流不是输在模型能力，而是输在上下文混杂。所有东西都塞进一个会话后，主 session 很快变成：
+很多 AI 工作流不是输在模型能力,而是输在上下文混杂 —— 所有东西都塞进一个会话:需求访谈、探索分支、实现细节、
+失败尝试、长篇解释、review 记录、最终过程文档。主线程一旦被污染,你就再也看不清项目本身了。
 
-- 需求访谈
-- 探索分支
-- 实现细节
-- 失败尝试
-- 长篇解释
-- review 记录
-- 最终过程文档
+Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(而不是只靠模型自觉遵守文字规则)。
 
-即使用过 Superpowers 或 grill-me 这类追问工作流，用户也不一定真的完全理解自己的项目。这个很正常。Conductor 专门给这种“不完全理解”预留了位置：一个可以放心提问、补课、反复解释的脏 sidecar，同时让 master session 继续像项目控制台一样清晰。
+## 本 fork 改了什么
 
-## 它保护了什么
+相对上游,本 fork 不是表层补丁 —— 协调基座和引擎故事都不一样了:
 
-| 区域 | 会发生什么 | 为什么重要 |
+| 方面 | 上游 | 本 fork |
 | --- | --- | --- |
-| 干净 master | master session 只保存目标、约束、分支 registry、决策、风险和已批准摘要。 | 用户随时能回到全局视图，不会被执行噪声淹没。 |
-| 脏解释分支 | 专门吸收长篇解释、背景学习、概念补课和“我这里没懂”的问题。 | 用户可以放心学习，不污染主 session。 |
-| 全知但不决策的解释区 | dirty explainer 可以按需读取所有 session 的相关上下文，并标注哪些是已确认、哪些只是分支局部信息。 | 它能回答跨项目问题，但不会悄悄改写 master session。 |
-| 调度室 | 固定的 dispatch session 专门讨论要不要开新 session、并行还是串行、下一波该做什么。 | master session 不会被“怎么拆 session”的元讨论污染。 |
-| 可交互分支 | 子 agent 是用户能进入的 session，不是看不见的一次性后台 worker。 | 用户可以继续追问、纠偏、细化，而不必手动重开 session、手动复制 context。 |
-| 稳定 session 命名 | 每个 session 都有固定 ID 和标题，例如 `[CD-001][W1][task] First confirmed branch`。 | 用户在 thread 列表里一眼知道每个 session 是干什么的。 |
-| 自动 branch brief | Conductor 为每个分支准备启动上下文。 | 用户不用反复粘贴项目目标、约束和上下文。 |
-| 依赖感知波次 | Conductor 先判断哪些分支现在能并行，哪些必须等前置产物完成。 | 不会把所有子 agent 都默认并行，任务会按正确顺序推进。 |
-| 显式合并门 | 分支只有在用户确认完成后才生成 report，只有用户批准后才合并。 | master context 只增长经过筛选的长期知识，不吸收过程噪声。 |
-| 可视化 registry | branch map、snapshot 和 Trellis-compatible metadata 记录每个分支在哪里、状态如何。 | 过程更可审计、可恢复，也更容易回退。 |
+| **持久层 / registry** | `conductor.yaml` + 可选 Trellis `task.json.meta.conductor` | 单一机器可读 `.conductor/registry.json`,由 [`registry.py`](claude-code/scripts/registry.py) 渲染成人类可读 `branch-map.md`。无 `conductor.yaml`、不绑 Trellis。 |
+| **Trellis** | 一等公民集成(父子任务、`implement.jsonl`/`check.jsonl`) | **弃用。** Trellis 被当成外部 task-runner;master 的 `PreToolUse` guard 主动拒绝在 master session 里跑 `trellis`/`task.py`,并把活路由到分支。 |
+| **分支** | 概念上的「用户可进入 session」 | 真实的 **tmux pane**,起在 master 旁边(`cd-tmux.sh`),每个由 `SessionStart` hook 注入其 brief。 |
+| **引擎** | Claude Code adapter *或* Codex skill,各自独立驱动 | **一个 master,混合引擎。** 单个 master 通过 tmux 同时编排 Claude Code *和* Codex 分支 pane;registry 带 `engine` 字段;两引擎共用一份 branch-context 源。见 [`codex/README.md`](codex/README.md)。 |
+| **命令** | 两套手维护、会漂移的命令 | **单一源。** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) 同时生成 Claude 斜杠命令和 Codex skill。生成物带 `AUTO-GENERATED … DO NOT EDIT` 头。见 [`commands-src/README.md`](commands-src/README.md)。 |
+| **强制** | 协议规则是文字 | live harness hook:`SessionStart` 注入 brief + 跨分支不变量;`Stop` hook 提醒 checkpoint `wip.md`;`PreToolUse` guard 给 master 设防火墙、给合并设闸。 |
+| **文档治理** | 一份 README + 一份 review checklist | 「毕业制」文档体系(`docs/`):单一 source-of-truth 树 + category + 带日期快照 + `docs_tool.py` linter。见 [`docs/README.md`](docs/README.md)。 |
+
+**协议**(干净 master、交互式分支、脏解释、依赖感知 wave、显式合并门)承自上游,依然成立;底下的**机器**被重建了。
+
+## 心智模型
+
+| 部件 | 保存什么 | 为什么 |
+| --- | --- | --- |
+| **干净 master**(`[CD-MAIN][master]`) | 目标、约束、分支 registry、已确认决策、风险、已批准摘要。 | 随时能回到全局视图,不被执行噪声淹没。这里的宽泛/外部读取被防火墙拦住 —— 交给分支或 research 子 agent。 |
+| **交互式分支**(`[CD-001][W1][role]`) | 一个有界任务,在自己的 tmux pane 里,带 brief 启动。 | 你能进入、追问、纠偏每个分支 —— 它不是看不见的后台 worker。 |
+| **脏解释**(`[CD-E01][sidecar]`) | 长篇解释、背景补课、「我这里没懂」的问题。 | 放心学习,不污染 master。它可按需跨 session 读取,但不具决策效力、默认不合并。 |
+| **调度**(`[CD-DISPATCH][routing]`,可选) | 「要不要开 session?并行还是串行?下一波做什么?」 | 把 session-planning 元讨论挡在 master 之外。 |
+| **Wave plan** | 哪些分支现在能跑 vs 必须等前置。 | 任务按正确顺序推进,不假装所有分支都能并行。 |
+| **合并门** | 分支只经 completion report、经你确认才回归。 | master 只增长经筛选的知识,不吸收过程噪声。 |
 
 ## 仓库结构
 
 ```text
 .
-├── README.md
-├── README.zh-CN.md
-├── claude-code/
+├── README.md / README.zh-CN.md      # 本文件(英文权威)+ 中文镜像
+├── commands-src/                    # ⭐ 每个 cd-* 命令的单一源
+│   ├── cd-<x>.body.md               #   引擎中立的指令
+│   ├── cd-<x>.meta.yaml             #   frontmatter + 每引擎前导 + 路径替换
+│   └── README.md                    #   单源 SOP(改任何命令前先读)
+├── sync-commands.sh                 # 生成器:commands-src/ → claude 命令 + codex skill
+├── claude-code/                     # Claude Code adapter(directory-source plugin,live-load)
 │   ├── .claude-plugin/plugin.json
-│   ├── commands/
-│   ├── hooks/
-│   ├── scripts/
-│   └── skills/conductor-cc/
-├── codex/
-│   ├── README.md          # codex 分支适配器（让 codex 驱动的分支跑起来）
-│   └── session-start.sh   # codex SessionStart hook → 注入分支 context
-├── docs/
-│   ├── AI_INSTALL.zh.md
-│   ├── DESIGN.zh.md
-│   └── REVIEW_CHECKLIST.zh.md
-├── examples/
-│   ├── branch-map.md
-│   ├── conductor.yaml
-│   └── trellis-task-meta.json
-├── prompts/
-│   ├── install-with-claude-code.md
-│   └── install-with-codex.md
-├── scripts/
-│   └── install.sh
-└── skills/
-    └── conductor/
-        ├── SKILL.md
-        ├── agents/openai.yaml
-        └── references/
-            ├── branch-brief-template.md
-            ├── branch-map-template.md
-            └── completion-report-template.md
+│   ├── commands/cd-*.md             #   由 commands-src/ 自动生成 —— 禁手改
+│   ├── hooks/hooks.json
+│   ├── scripts/                     #   唯一的脚本之家(registry.py、cd-tmux.sh、
+│   │                                #   session-start.sh、branch-context.sh、*-nudge.sh、guards)
+│   └── skills/conductor-cc/         #   conductor-cc 协议 skill + 参考模板
+├── codex/                           # Codex 引擎 adapter(跑 codex 驱动的分支 pane)
+│   ├── README.md                    #   安装 + 三个实测坑 + 合并门
+│   ├── session-start.sh             #   codex SessionStart hook → 注入分支 context
+│   ├── stop-wip-nudge.sh            #   codex Stop hook → wip checkpoint 提醒
+│   └── pretooluse-mergegate.sh      #   codex 合并门(与 claude 对齐)
+├── skills/                          # Codex skills:conductor(协议)+ cd-*(自动生成)
+│   └── cd-*/ , conductor/
+├── scripts/install.sh               # 把 codex skill 装进 $CODEX_HOME/skills
+└── docs/                            # 毕业制文档体系(设计、安装、清单、工具)
+    ├── DESIGN.zh.md                 #   架构 + 真实 .conductor/ 模型
+    ├── AI_INSTALL.zh.md             #   把安装交给 AI 的指南
+    ├── REVIEW_CHECKLIST.zh.md
+    └── README.md / INDEX.md / docs_tool.py
 ```
+
+**运行态状态**(registry、brief、wip/ledger、completion report)不在本仓库,而在每个消费项目自己的
+`.conductor/` 目录里,由 `/conductor-cc:cd-init` 创建。
 
 ## 安装
 
-### Codex Skill
+完整、可复现的步骤(含那个会静默让 hook 失效的 plugin-cache 坑)在
+**[`docs/AI_INSTALL.zh.md`](docs/AI_INSTALL.zh.md)**。速览:
 
-把 skill 文件夹复制到 Codex skills 目录：
+### Claude Code(主路径)
 
-```bash
-cp -R skills/conductor ~/.codex/skills/conductor
-```
-
-也可以在仓库根目录运行安装脚本：
-
-```bash
-bash scripts/install.sh
-```
-
-然后开启一个新的 Codex session，并这样触发：
-
-```text
-Use $conductor to keep this as the clean master session, create named branch cards before opening sessions, use CD-DISPATCH for routing debate, use CD-E01 as a context-rich dirty explainer, and merge only approved completion reports.
-```
-
-### Claude Code Plugin
-
-Claude Code 用户可以使用 [`claude-code/`](claude-code/) 里的原生适配层。它把 Conductor 接到 Claude Code slash commands 和 hooks 上，让同一套协议由 Claude Code harness 来执行：
+`conductor-cc` 是 **directory-source plugin**:Claude Code 从 `claude-code/commands/` live-load 斜杠命令,
+所以命令层没有逐条安装步骤。
 
 ```bash
 claude plugin validate ./claude-code
 claude --plugin-dir ./claude-code
 ```
 
-然后在项目里运行 `/cd-init`，把当前 Claude Code session 设为 Conductor master。
+然后在项目里运行 `/conductor-cc:cd-init`,把当前 Claude Code session 设为 Conductor master。
 
-### Codex 分支适配器（多引擎分支）
+> ⚠ **hook 从 install cache 加载,不从源加载。** 改 `claude-code/scripts/` 或 `claude-code/hooks/` 下的
+> hook,**不会**生效,除非同步进 plugin cache(`<config>/plugins/cache/…/conductor-cc/<ver>/`)。命令从源
+> live-render;hook 不会。[`docs/AI_INSTALL.zh.md`](docs/AI_INSTALL.zh.md) 给出正确接线(以及把 cache
+> symlink 到源的根治法)。
 
-上面两节装的是让 agent *驱动* Conductor（当 master / 当用户）。这一节不一样：它让**一个 codex 驱动的 pane 作为分支**跑在 Claude Code（或 codex）master 之下，于是一个 master 能通过 tmux pane 同时编排 Claude Code 和 codex 两种分支。
+### Codex skills
 
-这是一次性的机器级 hook 安装（codex 从 codex home 读 hooks，不从 repo 读）。确切步骤 + 三个实测坑（hook trust 静默失败 / 双 codex home / codex 无 `Stop` 事件）见 [`codex/README.md`](codex/README.md)。装好后：
+Codex 从机器级根目录发现 skill,所以 Codex 侧需要一步安装:
+
+```bash
+bash scripts/install.sh    # 把 `conductor` + 全部 cd-* skill 装进 $CODEX_HOME/skills
+```
+
+然后开一个**新的** Codex session(skill 在 session 启动时编目),用 `$conductor` 协议 skill 驱动,或用单个
+`$cd-*` 命令。
+
+### Codex 分支适配器(多引擎分支)
+
+上面两步是让 agent *驱动* Conductor。这一节不一样:它让**一个 codex 驱动的 pane 作为分支**跑在 master 之下,
+于是一个 master 能同时编排 Claude Code 和 Codex 两种分支。这是一次性的机器级 hook 安装(codex 从 codex home
+读 hook,不从 repo 读)。步骤 + 三个实测坑见 **[`codex/README.md`](codex/README.md)**。装好后:
 
 ```text
 /conductor-cc:cd-enter <branch-id> codex
 ```
 
-`cd-enter` 起 codex pane 时会检查 hook 是否就位，缺了会警告。
-
-## 交给 AI 一键安装
-
-你也可以把安装交给 Codex 或 Claude Code：
-
-- [Install with Codex](prompts/install-with-codex.md)
-- [Install with Claude Code](prompts/install-with-claude-code.md)
-
-把对应 prompt 整段复制给目标 AI coding agent 即可。prompt 已经指向当前 GitHub 仓库。
+`cd-enter` 起 codex pane 时会检查 hook 是否就位,缺了会警告。
 
 ## 核心协议
 
-Conductor 遵守几条硬规则：
+Conductor 遵守几条硬规则(引擎中立 —— 在 harness 允许处由 hook 强制):
 
 1. master session 只保存全局上下文。
-2. Conductor 先创建可见 branch card，再打开真实 session。
+2. Conductor 先创建可见 branch card,再打开真实 session。
 3. 每个 session 必须有稳定标题、Purpose Card、预期产物和 return condition。
-4. branch session 是用户可进入的交互线程，不是一次性后台 agent。
-5. 分支只接收 branch brief、已批准摘要、显式文件引用，以及该分支线程里的用户消息。
-6. 分支不能默认全部并行；Conductor 必须先做依赖分析和 wave plan。
-7. dispatch session 专门处理 session planning 争论，只把最终调度决策回传 master。
+4. branch session 是交互式线程(真实 tmux pane),不是一次性后台 agent。
+5. 分支只接收 brief、已批准摘要、显式文件引用,以及该分支线程里的用户消息。
+6. 分支不能默认全部并行;Conductor 先做依赖分析和 wave plan。
+7. dispatch session 专门处理 session-planning 争论,只把最终调度决策回传 master。
 8. completion report 只有在用户确认分支完成后才生成。
 9. master session 只有在用户明确批准后才合并。
-10. explainer branch 默认不合并，即使它可以按需读取所有 session 的相关上下文。
-11. 分支里的全局决策必须回到 master session 确认后才生效。
+10. explainer 分支默认不合并,即使它可以按需读取所有 session 的相关上下文。
+11. 分支里的全局决策必须回 master session 确认后才生效。
 
 ## Session 命名
 
-Conductor 使用稳定标题，让 thread 列表保持可导航。初始实际打开的 session 应该保持很少：通常是干净的 master、可选的 dispatch room、脏解释区，以及第一个经过用户确认的 branch。
+Conductor 用稳定标题让 thread 列表保持可导航:
 
 ```text
 [CD-MAIN][master] Project control room
@@ -164,65 +167,20 @@ Conductor 使用稳定标题，让 thread 列表保持可导航。初始实际�
 [CD-001][W1][task] First confirmed branch
 ```
 
-不要把 `active`、`done`、`blocked` 这类会变化的状态写进标题。状态应该放在 branch map 和 Today View 里。
+不要把会变的状态(`active`、`done`、`blocked`)写进标题 —— 状态放在 branch map 和 Today View。把 `task` /
+`First confirmed branch` 替换成 branch card 里的真实角色和目的。后续分支如
+`[CD-002][W1][review] Risk check` 先作为 planned card,而非一开始就开 session;card 经用户确认后才变 session。
 
-实际使用时，把 `task` 和 `First confirmed branch` 替换成 branch card 里确认过的真实角色和目的。后续分支，例如 `[CD-002][W1][review] Risk check` 或 `[CD-003][W2][implement] Prototype implementation`，应该先作为 planned branch card 存在，而不是一开始就打开真实 session。只有用户确认 card、稳定标题、目的、产物和 return condition 后，card 才能变成 session。
+## 文档
 
-## Trellis 最佳实践
+- [`docs/DESIGN.zh.md`](docs/DESIGN.zh.md) —— 架构、真实 `.conductor/` 模型、状态机、wave、多引擎。
+- [`docs/AI_INSTALL.zh.md`](docs/AI_INSTALL.zh.md) —— 安装(交给 AI 或自己装),含 plugin-cache 坑。
+- [`commands-src/README.md`](commands-src/README.md) —— 怎么改命令(单源 SOP)。
+- [`codex/README.md`](codex/README.md) —— Codex 引擎 adapter 及其实测坑。
+- [`docs/README.md`](docs/README.md) —— 毕业制文档治理体系。
 
-在 Trellis 中，Conductor 可以自然映射到父子任务：
+## Fork 状态与 license
 
-- parent/root task：master session
-- dispatch session：sidecar routing thread，默认不建 Trellis child task
-- child task：interactive branch
-- Codex / Claude Code thread：用户真正进入交互的分支会话
-- explainer sidecar：上下文丰富的脏解释线程，默认不建 Trellis child task
-- `branch-map.md`：人类可读的分支视图
-- `task.json.meta.conductor`：最小机器可读绑定信息
-- 依赖字段：`execution_wave`、`depends_on`、`unblocks`、`gate_condition`
-
-Conductor 应优先使用 Trellis task scripts 创建父子任务关系，不应把 `implement.jsonl` 或 `check.jsonl` 当成分支聊天历史的堆放区。
-
-## grill-me（or grill-me-docs）+ Trellis 工作流
-
-Conductor 特别适合和 grill-me（or grill-me-docs）、Trellis 一起用：
-
-| 工具 | 分工 |
-| --- | --- |
-| `grill-me`（or `grill-me-docs`） | 先把想法问透，澄清目标、非目标、约束和验收标准。 |
-| `Conductor` | 判断上下文应该留在干净 master、进入可交互分支、进入脏解释 sidecar，还是进入合并流程。 |
-| `Trellis` | 把结构持久化成 parent/child tasks，让分支产物可追踪、可回看。 |
-
-推荐流程：
-
-1. 在 master session 里先用 grill-me（or grill-me-docs）追问需求。
-2. 一旦出现多个可独立推进的方向，就启用 Conductor。
-3. 如果 session planning 开始多轮拉扯，就打开 `[CD-DISPATCH][routing] Branch planning`，把调度讨论从 master session 隔离出去。
-4. 打开分支前先做依赖分析：哪些能同一波并行，哪些必须等前置产物、决策或 report。
-5. 先创建 branch cards，再创建真实 sessions。
-6. master session 映射成 Trellis parent/root task。
-7. 当前 wave 的可交互分支映射成 Trellis child task，并绑定一个用户可进入的 AI coding thread。
-8. 后续 wave 的依赖分支先保持 planned 或 blocked，等前置条件完成后再打开。
-9. `[CD-E01][sidecar][explainer] Dirty questions` 默认不建 Trellis child task，但可以按需读取所有 session 的相关上下文。
-10. 只有用户确认分支完成后，才生成 completion report。
-11. 只有用户批准后，才把压缩后的 report 合并回 master session。
-
-可直接复制的启动 prompt：
-
-```text
-如果需求还不清楚，先用 $grill-me（or $grill-me-docs）追问；当工作拆成多个方向时，启用 $conductor。
-
-把当前 session 作为 [CD-MAIN][master] Project control room。这里只保留目标、约束、branch map、已确认决策、风险、snapshot 和批准后的摘要。
-
-先创建 branch cards，再打开 session。每张 card 写清稳定标题、目的、允许上下文、预期产物、依赖/wave、完成标准和 return condition。只打开用户确认过的当前 wave branch，最多保留两个 active interactive branches；后续 branch 先保持 planned 或 blocked。
-
-使用稳定命名：[CD-DISPATCH][routing] Branch planning 只在调度讨论需要隔离时打开；[CD-E01][sidecar][explainer] Dirty questions 是唯一脏解释区；branch 标题使用 [CD-001][W1][task] First confirmed branch 这种格式，并替换成真实角色和目的。
-
-打开 branch 前先做依赖分析。branch 是用户可交互 session，只接收 branch brief 和已批准 master context。explainer 可以按需读取各 session 的相关上下文来答疑，但不具备决策效力，默认不合并。
-
-我确认 branch 完成后，才生成 completion report。合并前先问我；只把我批准的压缩摘要并入 master。如果我正在用 Trellis，把 branch map、父子任务和 task.json.meta.conductor 字段持久化，但不要把原始聊天倒进 implement.jsonl 或 check.jsonl。
-```
-
-## 状态
-
-初始公开草稿。License 目前刻意保留为 TBD。
+这是 OpenMOSS 内部用来编排长周期研究项目的工作 fork,基于
+[Jinghao67/conductor](https://github.com/Jinghao67/conductor)。采用 **MIT** 许可(见 [`LICENSE`](LICENSE)),
+与上游一致:保留原作者的版权声明,本 fork 的改动部分在同一 MIT 条款下追加。

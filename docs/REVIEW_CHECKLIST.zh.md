@@ -27,14 +27,15 @@
 - [ ] dispatch session 是否只处理开 session、并行/串行、wave plan，不做实现/调研/解释？
 - [ ] blocked/planned 分支是否清楚记录前置条件？
 - [ ] branch brief 是否包含 `depends_on`、`execution_wave`、`gate_condition`？
-- [ ] Trellis metadata 是否能表达依赖和解锁关系？
+- [ ] `registry.json` 的 `branches[]` / `waves[]` 是否能表达依赖和解锁关系？
 
-## Trellis 集成
+## 持久层与引擎(本 fork)
 
-- [ ] Trellis 映射是否符合你的实际工作流？
-- [ ] `task.json.meta.conductor` 字段是否足够但不过度？
-- [ ] 是否应该保留 `conductor.yaml` 作为可选 source of truth？
-- [ ] 是否应在 README 中加入更具体的 Trellis 命令示例？
+- [ ] 文档是否一致地描述 `.conductor/registry.json` 为持久层,而不是上游的 `conductor.yaml` / Trellis？
+- [ ] 是否没有残留指向已删 `examples/`(conductor.yaml / trellis-task-meta.json)的死链接？
+- [ ] `registry.py validate` 的状态集合是否与文档里的状态机一致？
+- [ ] 多引擎(Claude Code + Codex)是否讲清:命令单一源、context 投递单一源、`engine` 字段、`cd-enter … codex`？
+- [ ] 安装文档是否覆盖 plugin-cache→源 的 hook 接线坑(改源 hook 不生效)？
 
 ## 模板
 
@@ -44,7 +45,6 @@
 
 ## 发布前决策
 
-- [ ] GitHub repo 名称是否使用 `conductor`？
-- [ ] 是否添加开源许可证？如果添加，选择 MIT / Apache-2.0 / 其他？
-- [ ] README 是否需要中文版本？
-- [ ] 是否需要 GitHub Actions 校验 skill 格式？
+- [x] LICENSE:MIT(见根 `LICENSE`),与上游一致 —— 保留原作者 Jinghao67 版权声明 + OpenMOSS fork 改动同条款追加。
+- [ ] 是否保留对上游作者(Jinghao67/conductor)的署名?
+- [ ] 是否需要 GitHub Actions 校验 skill 格式 / `sync-commands.sh --check` 无漂移?
