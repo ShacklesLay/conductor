@@ -19,9 +19,12 @@ doc/code changes** the user asks for right there, with no branch ceremony. Its *
 output stays **non-authoritative and never merges**; a *change* it makes is real, and it hands
 back by firing a one-line pointer at the master via `/conductor-cc:cd-notify CD-MAIN "<what
 changed> + commit-or-path"` — no completion report, no merge gate. Boundaries (enforced by the
-injected charter + the write-guard): **simple & low-risk only** — a typo, a one-file tweak, a
-small script fix; anything multi-file / architectural / risky → it must send the user to a real
-branch instead. It **cannot** write `.conductor/` master records (registry / snapshot /
+injected charter + the write-guard): **low-risk & mechanically-verifiable** — this now includes
+multi-file mechanical work (a doc reorg, a rename sweep, a cross-ref fix) *if* it verifies clean
+(lint / refs / build) and needs no taste judgment. But it must **stop and ask the user (or route
+to a branch)** before a taxonomy/structure/naming *decision*, before rewriting the *content* of a
+LIVING/STATE doc (link updates are fine), and before anything architectural, risky, or not
+mechanically verifiable. It **cannot** write `.conductor/` master records (registry / snapshot /
 conventions / INVARIANTS). Use one per project; do not create CD-E02. **"One" constrains its
 identity, not its lifetime: every summon hands the user a blank slate.** Its knowledge source is
 the on-disk `.conductor` state (read on demand), not its own chat history. To continue an
