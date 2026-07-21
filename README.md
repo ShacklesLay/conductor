@@ -57,6 +57,9 @@ Even after workflows like Superpowers or grill-me, users may still not fully und
 │   ├── hooks/
 │   ├── scripts/
 │   └── skills/conductor-cc/
+├── codex/
+│   ├── README.md          # codex branch adapter (run codex-driven branches)
+│   └── session-start.sh   # codex SessionStart hook → injects branch context
 ├── docs/
 │   ├── AI_INSTALL.zh.md
 │   ├── DESIGN.zh.md
@@ -112,6 +115,18 @@ claude --plugin-dir ./claude-code
 ```
 
 Then, inside a project, run `/cd-init` to make the current Claude Code session the Conductor master.
+
+### Codex branch adapter (multi-engine branches)
+
+The two sections above install Conductor so an agent can *drive* it (be the master / a user). This is different: it lets a **codex-driven pane run as a branch** under a Claude Code (or codex) master, so one master can orchestrate a mix of Claude Code and codex branches over tmux panes.
+
+It is a one-time, machine-level hook install (codex reads hooks from the codex home, not the repo). See [`codex/README.md`](codex/README.md) for the exact steps and the three measured gotchas (hook trust fails silently, dual codex home, codex has no `Stop` event). Once installed:
+
+```text
+/conductor-cc:cd-enter <branch-id> codex
+```
+
+`cd-enter` checks the hook is present when it spawns a codex pane and warns if not.
 
 ## AI-Assisted Install
 

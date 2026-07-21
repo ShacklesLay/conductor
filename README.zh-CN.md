@@ -57,6 +57,9 @@ Conductor 把一个长项目当作一支乐队来指挥。你和 master session 
 │   ├── hooks/
 │   ├── scripts/
 │   └── skills/conductor-cc/
+├── codex/
+│   ├── README.md          # codex 分支适配器（让 codex 驱动的分支跑起来）
+│   └── session-start.sh   # codex SessionStart hook → 注入分支 context
 ├── docs/
 │   ├── AI_INSTALL.zh.md
 │   ├── DESIGN.zh.md
@@ -112,6 +115,18 @@ claude --plugin-dir ./claude-code
 ```
 
 然后在项目里运行 `/cd-init`，把当前 Claude Code session 设为 Conductor master。
+
+### Codex 分支适配器（多引擎分支）
+
+上面两节装的是让 agent *驱动* Conductor（当 master / 当用户）。这一节不一样：它让**一个 codex 驱动的 pane 作为分支**跑在 Claude Code（或 codex）master 之下，于是一个 master 能通过 tmux pane 同时编排 Claude Code 和 codex 两种分支。
+
+这是一次性的机器级 hook 安装（codex 从 codex home 读 hooks，不从 repo 读）。确切步骤 + 三个实测坑（hook trust 静默失败 / 双 codex home / codex 无 `Stop` 事件）见 [`codex/README.md`](codex/README.md)。装好后：
+
+```text
+/conductor-cc:cd-enter <branch-id> codex
+```
+
+`cd-enter` 起 codex pane 时会检查 hook 是否就位，缺了会警告。
 
 ## 交给 AI 一键安装
 
