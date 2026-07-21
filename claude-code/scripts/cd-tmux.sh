@@ -150,10 +150,16 @@ case "$sub" in
     exit 0
     ;;
   notify-check)
-    # notify-check <text...> -> print the FIRST resolvable durable pointer found
-    # in <text> and exit 0; exit 1 if none resolve. "Resolvable" = a real commit
-    # (git rev-parse) OR a path that exists on disk (test -e). This is the hard
-    # gate that keeps cd-notify a pointer-passer, not a raw-payload injector.
+    # notify-check <text...> -> if a resolvable durable pointer is present, print it
+    # (`commit:<hash>` / `path:<p>`) and exit 0. "Resolvable" = a real commit
+    # (git rev-parse) OR a path that exists on disk (test -e).
+    # If NO pointer resolves: allow a SHORT plain-text heads-up (exit 0, print nothing)
+    # but reject a LONG pointer-less message (exit 1) — the size split is the point.
+    # This gate exists to stop cd-notify becoming a RAW-PAYLOAD-DUMP channel (pasting a
+    # wall of results/context into a peer session, bypassing files + the merge gate);
+    # it is NOT meant to block a one-line "done / blocked / heads-up" note. Threshold
+    # tunable via NOTIFY_PLAINTEXT_MAX (default 800). (2026-07-21: relaxed from hard
+    # pointer-required to size-gated, per cktan.)
     #
     # Tokens are EXTRACTED with grep -oE (not whitespace-split), so a pointer glued
     # to CJK / fullwidth punctuation still surfaces: "已提交 48bb76c：改了" and
@@ -174,6 +180,11 @@ case "$sub" in
         */*|*.*) if [ -e "$root/$p" ] || [ -e "$p" ]; then printf 'path:%s\n' "$p"; exit 0; fi ;;
       esac
     done
+    # (c) no resolvable pointer -> allow a SHORT plain-text heads-up (exit 0, nothing
+    # printed so caller sees empty PTR = plain-text mode); reject only a LONG pointer-less
+    # message (the raw-payload dump this gate guards against). ${#txt} is bytes in C locale
+    # / chars in UTF-8; either way 800 comfortably passes a one-liner and rejects a wall.
+    [ "${#txt}" -le "${NOTIFY_PLAINTEXT_MAX:-800}" ] && exit 0
     exit 1
     ;;
   notify-log)
