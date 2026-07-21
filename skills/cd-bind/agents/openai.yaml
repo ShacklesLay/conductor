@@ -1,0 +1,6 @@
+interface:
+  display_name: Bind Session to Branch
+  short_description: Bind this session to a branch.
+  default_prompt: Use $cd-bind <branch-id> to bind this session to an existing conductor branch and load its brief.
+policy:
+  allow_implicit_invocation: true

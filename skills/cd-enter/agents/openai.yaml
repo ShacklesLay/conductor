@@ -1,0 +1,6 @@
+interface:
+  display_name: Enter Branch
+  short_description: Spawn or focus a branch pane.
+  default_prompt: Use $cd-enter <branch-id> [claude|codex] to start or jump to a branch in its own tmux pane beside the master.
+policy:
+  allow_implicit_invocation: false

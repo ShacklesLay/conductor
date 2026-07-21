@@ -1,0 +1,44 @@
+Request: `$ARGUMENTS`
+
+This is a **one-way** channel by design: the message lands as typed input in each branch
+session; replies stay in the branch and never flow back here (that isolation is the point).
+Confirm outcomes through files (e.g. completion-reports appearing), not through replies.
+
+Do this:
+
+1. Resolve targets: the explicitly listed `CD-NNN` ids, or every `active` branch for
+   `--all-active`. A target is sendable only if a pane whose **title** matches the branch id
+   exists (see the pane list above — `/conductor-cc:cd-enter` titles panes on spawn). To resolve
+   a branch id to its pane id robustly, use
+   `bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" find-pane CD-NNN` — it prints
+   `<pane-id>|<pane_current_command>` and matches BOTH title forms (bare `CD-NNN` and decorated
+   `… [CD-NNN][…] …`). **Do NOT hand-roll an `awk '$2==…'` matcher** in this command body —
+   slash-command `$1/$2` substitution clobbers awk field refs.
+2. **Safety check each pane before sending** — only send if it is actually running an agent
+   session (`pane_current_command` is `claude`, `node`, or `codex`). If it shows a bare shell
+   (`bash`/`zsh`), the branch exited: sending would execute the text **as a shell command** —
+   skip it and report instead.
+3. Send to each target **by pane id** (from the list above), never by index or the active
+   pane. Do ALL targets in **ONE Bash call** (every extra tool call round-trips the whole
+   master context). Inside it, text and Enter stay **two separate tmux invocations** — a
+   single send-keys' trailing Enter gets swallowed by the claude TUI's paste detection,
+   leaving the message sitting unsubmitted in the input box:
+
+   ```bash
+   MSG="<message>" && for P in <pane-id> <pane-id> …; do
+     tmux send-keys -t "$P" "$MSG"
+     sleep 0.3
+     tmux send-keys -t "$P" Enter
+   done
+   ```
+
+   If a message still sits unsubmitted, send that pane one more bare `Enter`. If the branch
+   is mid-turn, the text queues in its input box and submits when it can — that is fine.
+4. Report per target: sent / skipped (no pane) / skipped (not a claude session). Suggest a
+   file-level check the user can run later to verify compliance (e.g.
+   `ls .conductor/branches/*/completion-report.md`).
+
+Typical uses: "请把当前进展落盘到 completion-report 并 commit（WIP 也要 commit）" before a
+restart; "master snapshot 已更新，你的 brief 可能过时，继续前先重读" after a merge. Do NOT use
+this to do a branch's work from the master, and never broadcast secrets — the text is plainly
+visible in every target pane.

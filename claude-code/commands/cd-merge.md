@@ -1,8 +1,10 @@
 ---
-description: Merge an approved branch completion-report into the master snapshot (master only).
+description: "Merge an approved branch completion-report into the master snapshot (master only)."
 argument-hint: "<branch-id>"
 allowed-tools: ["Bash", "Read", "Edit", "Task"]
 ---
+
+<!-- AUTO-GENERATED from commands-src/cd-merge.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Merge lock set, and the completion report below is the ONLY input you may use:
 !`B="$ARGUMENTS"; D=".conductor"; if [ ! -f "$D/branches/$B/completion-report.md" ]; then echo "MISSING REPORT for $B — the branch must run /conductor-cc:cd-complete first."; else printf '%s' "$B" > "$D/.merge-lock"; echo "merge-lock set for $B"; echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; fi; true`
@@ -62,7 +64,7 @@ Steps (do not read the branch's working history or files — only the report abo
      pid=${line%%|*}; cmd=${line##*|}
      if [ -z "$pid" ]; then
        echo "no pane titled $B — nothing to retire"
-     elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ]; then
+     elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; then
        echo "pane $pid ($B) runs '$cmd', not a claude session — leaving it (no kill)"
      else
        # Graceful: let the session close itself first; do NOT hard-kill mid-turn and lose state.

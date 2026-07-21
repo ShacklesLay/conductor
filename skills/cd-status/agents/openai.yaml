@@ -1,0 +1,6 @@
+interface:
+  display_name: Conductor Today View
+  short_description: Today View + waves + staleness.
+  default_prompt: 'Use $cd-status to show the conductor Today View: active/planned/blocked branches, wave plan, and staleness.'
+policy:
+  allow_implicit_invocation: false

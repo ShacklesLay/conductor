@@ -1,0 +1,25 @@
+# Engine-neutral metadata for the `cd-branch` command (master-only).
+# No session-id dependency; both engines run the SAME preamble bash, different trigger.
+name: cd-branch
+description: "Create a Conductor branch CARD and brief (does not open a session). Master only."
+
+allowed_tools: ["Bash", "Read", "Edit", "Write"]
+argument_hint: '"<title>" [--role <role>] [--wave <n>] [--depends-on CD-00X]'
+
+codex_implicit: false
+interface:
+  display_name: "Create Branch Card"
+  short_description: "Create a branch card + brief."
+  default_prompt: "Use $cd-branch \"<title>\" --role <role> --wave <n> to create a conductor branch card and brief without opening a session."
+
+claude_preamble: |
+  Existing branches and waves (for picking the next id and placing the wave):
+  !`jq -r '{next_index:( ([.branches|keys[]|sub("CD-";"")|tonumber]|max // 0) + 1 ), branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /conductor-cc:cd-init first."`
+
+codex_preamble: |
+  **Step 0 — read existing branches + waves** (to pick the next id and place the wave).
+  Run and read the output:
+
+  ```bash
+  jq -r '{next_index:( ([.branches|keys[]|sub("CD-";"")|tonumber]|max // 0) + 1 ), branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /conductor-cc:cd-init first."
+  ```

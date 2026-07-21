@@ -1,0 +1,6 @@
+interface:
+  display_name: Branch Completion Report
+  short_description: Merge-ready branch completion report.
+  default_prompt: Use $cd-complete after the user confirms this branch is done to write a structurally complete, merge-ready completion report.
+policy:
+  allow_implicit_invocation: true

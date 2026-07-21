@@ -1,8 +1,10 @@
 ---
-description: Bind THIS session to a branch (run inside the branch's own session).
+description: "Bind THIS session to a branch (run inside the branch's own session)."
 argument-hint: "<branch-id>"
 allowed-tools: ["Bash", "Read"]
 ---
+
+<!-- AUTO-GENERATED from commands-src/cd-bind.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Binding result (runs before you act):
 !`SID="${CLAUDE_SESSION_ID}"; B="$ARGUMENTS"; D=".conductor"; if [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create it from the master with /conductor-cc:cd-branch first."; else printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json"; tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active"' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json"; echo "bound this session to $B (role=branch)"; fi`

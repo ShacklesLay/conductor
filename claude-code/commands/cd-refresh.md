@@ -4,6 +4,8 @@ argument-hint: "<branch-id>"
 allowed-tools: ["Read", "Bash"]
 ---
 
+<!-- AUTO-GENERATED from commands-src/cd-refresh.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
+
 Refresh target: `$ARGUMENTS` — reset its context by reseeding a **fresh** session from `brief.md` + `wip.md`, dropping the accumulated transcript. Run this **from the master**. This resets ONE branch while every other branch keeps running.
 
 State of `$ARGUMENTS` right now (brief exists? pane running? wip age?):
@@ -37,7 +39,7 @@ B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"
 rm -f "$D/refresh.ok"
 P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B")"
 pid="${P%%|*}"; cmd="${P##*|}"
-if [ -z "$pid" ] || { [ "$cmd" != "claude" ] && [ "$cmd" != "node" ]; }; then
+if [ -z "$pid" ] || { [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; }; then
   echo "no running claude pane for $B — skipping persist; respawn will use on-disk wip.md as-is"
 else
   tmux send-keys -t "$pid" "Conductor refresh: 维护两类文件，规则相反，别混。【A. ledger.md = 只增不删的账本】把本次新产生的证据**追加**进 .conductor/branches/$B/ledger.md：每轮训练/eval 的分数、测过的数值、做出的决策及理由、排除的配比/方案及原因。**绝不删、不精炼、不重排**——只有发现旧记录写错了才就地改那一行。文件不存在就新建。【B. wip.md = 易变控制态快照，这才是要 prune 的】精炼成一份『交接给新会话的当前状态』：进行中 / 下一步 / 当前假设 / 与用户口头约定 / 重跑要用的具体路径·命令；并保留一行指针指向 ledger.md。①补未落盘的控制态；②删已过时、已被推翻、已完成的旧控制行——refresh 后 transcript 全丢、新会话只读 wip+ledger，臃肿或自相矛盾的陈旧控制信息会污染新上下文。判据：产生它是否花了一次 run？花了（分数/测量值）就是证据，进 ledger 永久保留，即使理论上能重算；只有 repo 能**廉价且确定性**重建的（文件内容、代码状态）才不记、只留指针。**prune 只作用于 wip.md；绝不触碰 ledger.md 或任何其它 branch 记录文件。**做完执行 touch .conductor/branches/$B/refresh.ok 然后停，不要做其他事。"
@@ -75,7 +77,7 @@ P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B")"
 pid="${P%%|*}"; cmd="${P##*|}"
 if [ -z "$pid" ]; then
   echo "no pane titled $B — nothing to retire (will spawn fresh)"
-elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ]; then
+elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; then
   echo "pane $pid ($B) runs '$cmd', not a claude session — leaving it (no kill)"
 else
   tmux send-keys -t "$pid" "/exit"; sleep 0.3; tmux send-keys -t "$pid" Enter
@@ -83,7 +85,7 @@ else
   while [ "$i" -lt 6 ]; do
     sleep 1
     c="$(tmux display-message -p -t "$pid" '#{pane_current_command}' 2>/dev/null)" || { gone=1; break; }
-    [ "$c" = "claude" ] || [ "$c" = "node" ] || break
+    [ "$c" = "claude" ] || [ "$c" = "node" ] || [ "$c" = "codex" ] || break
     i=$((i+1))
   done
   [ -z "$gone" ] && tmux kill-pane -t "$pid" 2>/dev/null

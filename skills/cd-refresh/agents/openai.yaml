@@ -1,0 +1,6 @@
+interface:
+  display_name: Refresh Branch
+  short_description: Persist, retire, respawn a branch.
+  default_prompt: Use $cd-refresh <branch-id> to reseed a branch from its brief+wip, dropping the long transcript.
+policy:
+  allow_implicit_invocation: false

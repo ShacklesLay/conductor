@@ -1,0 +1,38 @@
+# Engine-neutral metadata for the `cd-complete` command.
+# Consumed by ../sync-commands.sh to emit BOTH the claude slash-command
+# (claude-code/commands/cd-complete.md) and the codex skill (skills/cd-complete/).
+# Edit command INSTRUCTIONS in cd-complete.body.md; edit metadata / per-engine
+# preamble here; then re-run sync-commands.sh. Never hand-edit the generated files.
+
+name: cd-complete
+# NOTE: description must not contain '<' or '>' (codex quick_validate rejects them).
+description: "Generate this branch's completion report (run in the branch, after the user confirms it's done)."
+
+# --- claude-only frontmatter ---
+allowed_tools: ["Bash", "Read", "Write"]
+argument_hint: ""
+
+# --- codex agents/openai.yaml interface (optional, human-facing) ---
+interface:
+  display_name: "Branch Completion Report"
+  short_description: "Merge-ready branch completion report."
+  default_prompt: "Use $cd-complete after the user confirms this branch is done to write a structurally complete, merge-ready completion report."
+
+# --- per-engine preamble ---
+# The genuinely engine-specific bit: how THIS branch resolves its own id + brief.
+# Injected between frontmatter and the shared body. This is the command-layer
+# analogue of the per-engine hook shim / per-engine frontmatter — shared body,
+# thin per-engine adapter for what cannot be shared.
+claude_preamble: |
+  Branch + brief (resolved from this session's binding):
+  !`SID="${CLAUDE_SESSION_ID}"; B="$(jq -r '.branch_id // empty' ".conductor/bindings/$SID.json" 2>/dev/null)"; if [ -z "$B" ]; then echo "This session is not bound to a branch. Run /conductor-cc:cd-bind <id> first."; else echo "branch=$B"; echo "--- brief ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null; fi; true`
+
+codex_preamble: |
+  **Step 0 — resolve your branch id and brief.** A codex branch pane opened via
+  `cd-enter` has `CD_BRANCH` set; use it. Run this and read the output before writing
+  (substitute the printed `branch=<id>` for `<branch-id>` everywhere below):
+
+  ```bash
+  B="${CD_BRANCH:-}"
+  if [ -z "$B" ]; then echo "CD_BRANCH unset — use the branch id from your session context (the brief header 'You are Conductor branch CD-NNN')."; else echo "branch=$B"; echo "--- brief ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null; fi
+  ```

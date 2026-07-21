@@ -1,0 +1,6 @@
+interface:
+  display_name: Cross-branch Notify
+  short_description: Live one-way pointer heads-up.
+  default_prompt: Use $cd-notify to send a running peer branch a one-way, pointer-only heads-up (a real commit or on-disk path), never raw payload.
+policy:
+  allow_implicit_invocation: true

@@ -1,8 +1,10 @@
 ---
-description: Push a one-way instruction into branch sessions running in tmux panes (no reply returns to master). Master only.
+description: "Push a one-way instruction into branch sessions running in tmux panes (no reply returns to master). Master only."
 argument-hint: "\"<message>\" [CD-001 CD-002 … | --all-active]"
 allowed-tools: ["Bash", "Read"]
 ---
+
+<!-- AUTO-GENERATED from commands-src/cd-broadcast.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Active branches and live tmux panes (your candidate targets):
 !`echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"; echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  #{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — broadcast unavailable; relay through the user instead"; fi`
@@ -23,8 +25,8 @@ Do this:
    `<pane-id>|<pane_current_command>` and matches BOTH title forms (bare `CD-NNN` and decorated
    `… [CD-NNN][…] …`). **Do NOT hand-roll an `awk '$2==…'` matcher** in this command body —
    slash-command `$1/$2` substitution clobbers awk field refs.
-2. **Safety check each pane before sending** — only send if it is actually running a claude
-   session (`pane_current_command` is `claude` or `node`). If it shows a bare shell
+2. **Safety check each pane before sending** — only send if it is actually running an agent
+   session (`pane_current_command` is `claude`, `node`, or `codex`). If it shows a bare shell
    (`bash`/`zsh`), the branch exited: sending would execute the text **as a shell command** —
    skip it and report instead.
 3. Send to each target **by pane id** (from the list above), never by index or the active

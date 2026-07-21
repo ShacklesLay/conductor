@@ -1,7 +1,9 @@
 ---
-description: Generate this branch's completion report (run in the branch, after the user confirms it's done).
+description: "Generate this branch's completion report (run in the branch, after the user confirms it's done)."
 allowed-tools: ["Bash", "Read", "Write"]
 ---
+
+<!-- AUTO-GENERATED from commands-src/cd-complete.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Branch + brief (resolved from this session's binding):
 !`SID="${CLAUDE_SESSION_ID}"; B="$(jq -r '.branch_id // empty' ".conductor/bindings/$SID.json" 2>/dev/null)"; if [ -z "$B" ]; then echo "This session is not bound to a branch. Run /conductor-cc:cd-bind <id> first."; else echo "branch=$B"; echo "--- brief ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null; fi; true`
@@ -51,7 +53,7 @@ Write `.conductor/branches/<branch-id>/completion-report.md` (your own branch di
 After writing, run the STATE-reconcile nag to confirm the `## STATE reconcile` section is actually answered (nag-only, never blocks; skips silently if the project has no `docs_tool.py`):
 
 ```bash
-python3 docs/docs_tool.py reconcile ".conductor/branches/$B/completion-report.md" 2>/dev/null || true
+python3 docs/docs_tool.py reconcile ".conductor/branches/<branch-id>/completion-report.md" 2>/dev/null || true
 ```
 
 A missing or still-placeholder `## STATE reconcile` section means the report is incomplete — **sync the touched STATE / LIVING doc now**, then fill the section, before telling the user to merge.

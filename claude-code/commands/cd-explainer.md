@@ -1,7 +1,9 @@
 ---
-description: Open (or jump to) the fixed explainer sidecar CD-E01 — the dirty-questions session whose output never merges into the master. One per project.
+description: "Open (or jump to) the fixed explainer sidecar CD-E01 — the dirty-questions session whose output never merges into the master. One per project."
 allowed-tools: ["Bash", "Read"]
 ---
+
+<!-- AUTO-GENERATED from commands-src/cd-explainer.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Environment:
 !`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
@@ -23,7 +25,7 @@ question".
 
 **If tmux is available**:
 
-- Pane already exists (and `pane_current_command` is claude/node — skip a bare shell) →
+- Pane already exists (and `pane_current_command` is claude/node/codex — skip a bare shell) →
   wipe it to a blank slate and focus it:
 
   ```bash

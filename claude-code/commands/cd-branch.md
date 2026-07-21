@@ -1,8 +1,10 @@
 ---
-description: Create a Conductor branch CARD and brief (does not open a session). Master only.
+description: "Create a Conductor branch CARD and brief (does not open a session). Master only."
 argument-hint: "\"<title>\" [--role <role>] [--wave <n>] [--depends-on CD-00X]"
 allowed-tools: ["Bash", "Read", "Edit", "Write"]
 ---
+
+<!-- AUTO-GENERATED from commands-src/cd-branch.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Existing branches and waves (for picking the next id and placing the wave):
 !`jq -r '{next_index:( ([.branches|keys[]|sub("CD-";"")|tonumber]|max // 0) + 1 ), branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /conductor-cc:cd-init first."`

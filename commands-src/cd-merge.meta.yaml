@@ -1,0 +1,37 @@
+# Engine-neutral metadata for the `cd-merge` command (master-only).
+name: cd-merge
+description: "Merge an approved branch completion-report into the master snapshot (master only)."
+
+# Task = claude subagent tool (used for the adversarial verify); claude-only.
+allowed_tools: ["Bash", "Read", "Edit", "Task"]
+argument_hint: "<branch-id>"
+
+codex_implicit: false
+interface:
+  display_name: "Merge Branch Report"
+  short_description: "Verify + merge a branch report."
+  default_prompt: "Use $cd-merge <branch-id> to adversarially verify and merge an approved branch completion-report into the master snapshot."
+
+substitutions:
+  "@@PLUGIN_ROOT@@":
+    claude: "${CLAUDE_PLUGIN_ROOT}"
+    codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-merge"
+  # Step 1 (adversarial verify) is the one genuinely engine-specific step: claude
+  # spawns the cd-merge-verify SUBAGENT via the Task tool; codex has no Task tool, so
+  # it runs the same adversarial brief-vs-report check inline (or via a codex subagent)
+  # and writes the same report.approved sentinel. Same gate INTENT, different mechanism.
+  "@@VERIFY_STEP@@":
+    claude: "Launch the `cd-merge-verify` subagent (Task tool, `subagent_type: cd-merge-verify`) with the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, and the report path `.conductor/branches/$ARGUMENTS/completion-report.md`. It returns APPROVE/REJECT and, on APPROVE, writes the `.conductor/branches/$ARGUMENTS/report.approved` sentinel."
+    codex: "Adversarially verify the report against the brief (codex has no Task subagent tool, so do it inline, or spawn a codex subagent): read `.conductor/branches/$ARGUMENTS/brief.md` and `.conductor/branches/$ARGUMENTS/completion-report.md`, and confirm the report genuinely meets the brief — every mandatory section present and truthful, deliverables real (spot-check paths/commits), claims evidenced. Apply the same bar as the `cd-merge-verify` agent (see `claude-code/agents/cd-merge-verify.md`). Return APPROVE/REJECT; on APPROVE run `touch .conductor/branches/$ARGUMENTS/report.approved`. NOTE: the claude PreToolUse merge-gate hook that blocks the snapshot edit until `report.approved` exists is claude-only — a codex master must self-enforce this ordering (verify → sentinel → edit)."
+
+claude_preamble: |
+  Merge lock set, and the completion report below is the ONLY input you may use:
+  !`B="$ARGUMENTS"; D=".conductor"; if [ ! -f "$D/branches/$B/completion-report.md" ]; then echo "MISSING REPORT for $B — the branch must run /conductor-cc:cd-complete first."; else printf '%s' "$B" > "$D/.merge-lock"; echo "merge-lock set for $B"; echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; fi; true`
+
+codex_preamble: |
+  **Step 0 — set the merge lock and load the completion report (your ONLY input).** Run and
+  read the output:
+
+  ```bash
+  B="$ARGUMENTS"; D=".conductor"; if [ ! -f "$D/branches/$B/completion-report.md" ]; then echo "MISSING REPORT for $B — the branch must run /conductor-cc:cd-complete first."; else printf '%s' "$B" > "$D/.merge-lock"; echo "merge-lock set for $B"; echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; fi; true
+  ```

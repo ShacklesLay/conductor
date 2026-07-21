@@ -1,0 +1,6 @@
+interface:
+  display_name: Explainer Sidecar
+  short_description: Open the CD-E01 dirty-questions sidecar.
+  default_prompt: Use $cd-explainer to open (or reset) the fixed CD-E01 explainer sidecar for questions and long explanations that would pollute the master.
+policy:
+  allow_implicit_invocation: false

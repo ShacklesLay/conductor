@@ -1,0 +1,6 @@
+interface:
+  display_name: Init Conductor Master
+  short_description: Scaffold conductor + bind master.
+  default_prompt: Use $cd-init to initialize conductor in this project and bind this session as the clean master control room.
+policy:
+  allow_implicit_invocation: false

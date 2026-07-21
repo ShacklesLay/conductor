@@ -1,0 +1,38 @@
+# Engine-neutral metadata for the `cd-refresh` command (master-only). Preamble blocks
+# were extracted verbatim from the original claude command to preserve behavior.
+name: cd-refresh
+description: Reset ONE branch's context — persist its wip, retire its session, respawn fresh+wip (drops the long transcript, reseeds from brief+wip). Master-only; other branches keep running.
+allowed_tools:
+- Read
+- Bash
+argument_hint: <branch-id>
+codex_implicit: false
+interface:
+  display_name: Refresh Branch
+  short_description: Persist, retire, respawn a branch.
+  default_prompt: Use $cd-refresh <branch-id> to reseed a branch from its brief+wip, dropping the long transcript.
+substitutions:
+  '@@PLUGIN_ROOT@@':
+    claude: ${CLAUDE_PLUGIN_ROOT}
+    codex: ${CODEX_HOME:-$HOME/.codex}/skills/cd-refresh
+claude_preamble: 'Refresh target: `$ARGUMENTS` — reset its context by reseeding a **fresh** session from `brief.md` + `wip.md`, dropping the accumulated transcript. Run this **from the master**. This resets ONE branch while every other branch keeps running.
+
+
+  State of `$ARGUMENTS` right now (brief exists? pane running? wip age?):
+
+  !`B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"; if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; if [ -f "$D/wip.md" ]; then echo "wip.md: present ($(wc -l < "$D/wip.md") lines, mtime $(date -r "$D/wip.md" ''+%H:%M:%S'' 2>/dev/null))"; else echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; fi; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "pane: ${P%%|*} running ''${P##*|}''"; else echo "pane: none titled $B (not currently open — respawn will use on-disk wip.md as-is)"; fi; fi`
+
+  '
+codex_preamble: '**Step 0 — check the refresh target** (brief present? pane running? wip age?). (`$CODEX_HOME/skills/cd-refresh/scripts` is a symlink to the shared scripts.) Run and read:
+
+
+  ```bash
+
+  B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CODEX_HOME:-$HOME/.codex}/skills/cd-refresh"
+
+  if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: present ($(wc -l < "$D/wip.md") lines)" || echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "pane: ${P%%|*} running ''${P##*|}''" || echo "pane: none titled $B"; fi
+
+  ```
+
+
+  The respawn step below launches a `claude` branch; for a codex branch, swap the spawn command to `codex --dangerously-bypass-hook-trust` (see /conductor-cc:cd-enter for the exact codex spawn form).'

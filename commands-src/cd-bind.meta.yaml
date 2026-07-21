@@ -1,0 +1,46 @@
+# Engine-neutral metadata for the `cd-bind` command (branch-facing).
+# Consumed by ../sync-commands.sh. Edit body in cd-bind.body.md; metadata here.
+
+name: cd-bind
+description: "Bind THIS session to a branch (run inside the branch's own session)."
+
+# --- claude-only frontmatter ---
+allowed_tools: ["Bash", "Read"]
+argument_hint: "<branch-id>"
+
+# --- codex agents/openai.yaml interface (branch-facing → implicit invocation ok) ---
+interface:
+  display_name: "Bind Session to Branch"
+  short_description: "Bind this session to a branch."
+  default_prompt: "Use $cd-bind <branch-id> to bind this session to an existing conductor branch and load its brief."
+
+# --- per-engine session-id token (the ONLY engine-specific bit in the body) ---
+# claude exposes ${CLAUDE_SESSION_ID}; codex exposes ${CODEX_THREAD_ID} (verified in
+# the model shell env). Same binding logic, different id source.
+substitutions:
+  "@@SID@@":
+    claude: "${CLAUDE_SESSION_ID}"
+    codex: "${CODEX_THREAD_ID}"
+
+# --- per-engine preamble (auto-bind + brief load) ---
+claude_preamble: |
+  Binding result (runs before you act):
+  !`SID="${CLAUDE_SESSION_ID}"; B="$ARGUMENTS"; D=".conductor"; if [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create it from the master with /conductor-cc:cd-branch first."; else printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json"; tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active"' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json"; echo "bound this session to $B (role=branch)"; fi`
+
+  Your brief (your ONLY context — you cannot see the master session or sibling branches):
+  !`cat ".conductor/branches/$ARGUMENTS/brief.md" 2>/dev/null`
+
+codex_preamble: |
+  **Step 0 — bind THIS codex session to the branch, then read the brief.** A codex
+  branch pane opened via `cd-enter` is already auto-bound at session start; this is
+  the manual fallback. `CODEX_THREAD_ID` is this session's id. Run and read the output:
+
+  ```bash
+  SID="${CODEX_THREAD_ID:-}"; B="$ARGUMENTS"; D=".conductor"
+  if [ -z "$SID" ]; then echo "No CODEX_THREAD_ID — re-enter via /conductor-cc:cd-enter, which auto-binds.";
+  elif [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create it from the master with /conductor-cc:cd-branch first.";
+  else printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json";
+    tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active"' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json";
+    echo "bound this session to $B (role=branch)"; fi
+  echo "--- brief ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null
+  ```

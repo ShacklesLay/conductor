@@ -1,8 +1,10 @@
 ---
-description: Show the Conductor Today View, wave plan, and staleness; optionally relax the read-firewall.
+description: "Show the Conductor Today View, wave plan, and staleness; optionally relax the read-firewall."
 argument-hint: "[--unlock] [--lock]"
 allowed-tools: ["Bash", "Read"]
 ---
+
+<!-- AUTO-GENERATED from commands-src/cd-status.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 !`D=".conductor"; if [ ! -f "$D/registry.json" ]; then echo "No .conductor — run /conductor-cc:cd-init."; else jq -r '"project: "+(.project//"?")+"   current wave: "+(.master.current_wave|tostring)' "$D/registry.json" 2>/dev/null; echo; echo "Branches:"; jq -r '.branches | to_entries[] | "  "+.key+"  ["+.value.status+"]  W"+(.value.execution_wave|tostring)+(if ((.value.engine // "claude") != "claude") then "  <"+(.value.engine)+">" else "" end)+"  "+.value.title + (if (.value.stale==true) then "  [STALE]" else "" end)' "$D/registry.json" 2>/dev/null; echo; if [ -f "$D/.firewall-off" ]; then echo "read-firewall: RELAXED (.firewall-off present)"; else echo "read-firewall: ACTIVE"; fi; if [ -f "$D/.merge-lock" ]; then echo "merge in flight: $(cat "$D/.merge-lock")"; fi; fi; true`
 

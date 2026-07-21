@@ -1,0 +1,34 @@
+# Engine-neutral metadata for the `cd-explainer` command (master-only).
+name: cd-explainer
+description: "Open (or jump to) the fixed explainer sidecar CD-E01 — the dirty-questions session whose output never merges into the master. One per project."
+
+allowed_tools: ["Bash", "Read"]
+argument_hint: ""
+
+codex_implicit: false
+interface:
+  display_name: "Explainer Sidecar"
+  short_description: "Open the CD-E01 dirty-questions sidecar."
+  default_prompt: "Use $cd-explainer to open (or reset) the fixed CD-E01 explainer sidecar for questions and long explanations that would pollute the master."
+
+# @@PLUGIN_ROOT@@ = plugin root; codex reaches cd-tmux.sh via the skill's `scripts`
+# symlink. The spawn launches a `claude` explainer pane; a codex master may spawn a
+# claude sidecar as-is (mixed engines are fine — the coordination substrate is the
+# filesystem), or swap the spawn to `codex` if it wants a codex explainer.
+substitutions:
+  "@@PLUGIN_ROOT@@":
+    claude: "${CLAUDE_PLUGIN_ROOT}"
+    codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-explainer"
+
+claude_preamble: |
+  Environment:
+  !`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+
+codex_preamble: |
+  **Step 0 — probe the environment** (is CD-E01 already open? is tmux available?). Run and
+  read the output (`$CODEX_HOME/skills/cd-explainer/scripts` is a symlink to the shared
+  scripts):
+
+  ```bash
+  echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-explainer/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi
+  ```

@@ -1,8 +1,10 @@
 ---
-description: Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex) and, for claude, another account's CLAUDE_CONFIG_DIR.
+description: "Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex) and, for claude, another account's CLAUDE_CONFIG_DIR."
 argument-hint: "<branch-id> [engine: claude|codex] [account: alias like A | config dir path]"
 allowed-tools: ["Read", "Bash"]
 ---
+
+<!-- AUTO-GENERATED from commands-src/cd-enter.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Brief for the branch (this is exactly what the branch session will receive):
 !`A='$ARGUMENTS'; B="${A%% *}"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /conductor-cc:cd-branch first."`
