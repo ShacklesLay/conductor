@@ -1,6 +1,6 @@
 ---
 name: cd-enter
-description: "Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex) and, for claude, another account's CLAUDE_CONFIG_DIR."
+description: "Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex), a codex backend (chatgpt|api), and, for claude, another account's CLAUDE_CONFIG_DIR."
 ---
 
 <!-- AUTO-GENERATED from commands-src/cd-enter.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
@@ -27,6 +27,11 @@ run different accounts to spread quota. **Precondition (resolved + validated in 
 above):** that config dir MUST have the `conductor-cc` plugin + hooks enabled, or the pane gets no
 SessionStart auto-bind and no read-firewall. If Environment flagged it ⚠, fix the precondition
 before spawning (see Notes).
+
+**Codex backend:** when `codex` is selected, an optional `chatgpt` or `api` token chooses the
+authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 codex` and
+`$cd-enter CD-017 codex api`. The legacy `aigw` token is accepted as a compatibility alias for
+`api`; these tokens are reserved and cannot be used as Claude account aliases.
 
 **If tmux is available** (per Environment above), open the branch session yourself:
 
@@ -88,6 +93,10 @@ before spawning (see Notes).
       `hooks.json`. The spawn therefore forwards the master's own resolved `CODEX_HOME` — pinning
       it explicitly is what makes the pane's hook resolution deterministic, exactly as
       `CLAUDE_CONFIG_DIR` does for claude panes.
+    - **Per-session backend.** A codex spawn receives `--profile chatgpt` by default; pass the
+      `api` token after `codex` to route that pane to the custom API profile. The shared base config
+      remains unchanged, so existing sessions are not restarted or re-authenticated by a spawn.
+      The legacy `aigw` token is normalized to the same `api` profile.
     - **No `Stop` event.** codex has no `Stop` hook, so `stop-wip-nudge.sh` has no counterpart:
       codex branches get the wip discipline from the injected text but not the periodic nudge.
   - The new pane takes focus (deliberate — the user asked to *enter* the branch); the master

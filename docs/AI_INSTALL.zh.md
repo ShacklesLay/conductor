@@ -106,7 +106,9 @@ bash scripts/install.sh
 让一个 **codex 驱动的 pane 作为分支**跑在 master 之下,于是一个 master 能混编 Claude Code + Codex 分支。这是
 一次性机器级 hook 安装(codex 从 codex home 读 hook,不从 repo 读)。**确切步骤 + 三个实测坑(hook trust
 静默失败 / 双 codex home / pane title 被覆盖)+ 合并门 + Stop nudge 见 [`../codex/README.md`](../codex/README.md)。**
-装好后:`/conductor-cc:cd-enter <branch-id> codex`。
+装好后默认用 ChatGPT 订阅启动:`/conductor-cc:cd-enter <branch-id> codex`；若要使用自定义 API
+后端:`/conductor-cc:cd-enter <branch-id> codex api`。`chatgpt` 和 `api` 是 conductor 的通用
+名称；旧的 `aigw` 参数仍作为兼容别名归一化到 `api`，不会把具体网关名称写死进 conductor。
 
 ## 5. 自检
 

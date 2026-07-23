@@ -35,7 +35,12 @@ All three hooks are silent no-ops outside their trigger (`SessionStart`/`Stop` d
 the session is a conductor branch pane; `PreToolUse` merge-gate does nothing unless a `.merge-lock`
 is set in a `.conductor/` above cwd), so installing them machine-wide is safe.
 
-Then: `/conductor-cc:cd-enter <branch-id> codex`
+Then: `/conductor-cc:cd-enter <branch-id> codex` (ChatGPT subscription by default) or
+`/conductor-cc:cd-enter <branch-id> codex api` for a custom API provider.
+
+The backend names are portable: `chatgpt` means the built-in ChatGPT/OpenAI login route and
+`api` means a user-configured Codex `model_provider`. The old `aigw` token is accepted as a
+compatibility alias for `api`, but is not part of the conductor contract.
 
 ## Merge gate (PreToolUse) — cd-merge on codex
 

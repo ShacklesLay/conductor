@@ -149,8 +149,14 @@ home, not the repo). See **[`codex/README.md`](codex/README.md)** for the steps 
 measured gotchas. Once installed:
 
 ```text
-/conductor-cc:cd-enter <branch-id> codex
+/conductor-cc:cd-enter <branch-id> codex             # ChatGPT subscription (default)
+/conductor-cc:cd-enter <branch-id> codex api         # custom API provider
 ```
+
+Codex backend selection is portable: `chatgpt` selects the built-in ChatGPT/OpenAI login route
+and `api` selects a user-defined `model_provider`. The legacy `aigw` token remains accepted as a
+compatibility alias for `api`, but the conductor interface does not depend on any particular
+gateway or deployment name.
 
 `cd-enter` checks the hook is present when it spawns a codex pane and warns if not.
 

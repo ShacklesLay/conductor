@@ -105,33 +105,42 @@ case "$sub" in
     exit 0
     ;;
   resolve-spawn)
-    # resolve-spawn <raw $ARGUMENTS> -> print "<branch>|<engine>|<account-config-dir>".
+    # resolve-spawn <raw $ARGUMENTS> -> print "<branch>|<engine>|<account-config-dir>|<codex-profile>".
     #
     # Accepted forms (engine and account are both optional, engine may come in either slot
     # so old muscle memory keeps working):
-    #   CD-001                    -> CD-001|claude|
-    #   CD-001 codex              -> CD-001|codex|
-    #   CD-001 A                  -> CD-001|claude|<parent>/config-A     (legacy 2-arg form)
-    #   CD-001 claude A           -> CD-001|claude|<parent>/config-A
-    #   CD-001 A codex            -> CD-001|codex|<parent>/config-A
+    #   CD-001                    -> CD-001|claude||
+    #   CD-001 codex              -> CD-001|codex||chatgpt
+    #   CD-001 codex api          -> CD-001|codex||api
+    #   CD-001 codex aigw         -> CD-001|codex||api (legacy alias)
+    #   CD-001 A                  -> CD-001|claude|<parent>/config-A| (legacy 2-arg form)
+    #   CD-001 claude A           -> CD-001|claude|<parent>/config-A|
+    #   CD-001 A codex            -> CD-001|codex|<parent>/config-A|chatgpt
     #
     # Engine is matched by exact token, so an account literally named "codex" is the only
     # ambiguity — name accounts anything else. Account resolution reuses resolve-account, and
     # is only meaningful for the claude engine (CLAUDE_CONFIG_DIR is Claude-specific); a codex
     # pane simply ignores whatever lands in that field.
     raw="$*"
-    b=""; eng=""; acct_raw=""
+    b=""; eng=""; acct_raw=""; profile=""
     for tok in $raw; do
       if [ -z "$b" ]; then b="$tok"; continue; fi
       case "$tok" in
         claude|codex) eng="$tok" ;;
+        api|chatgpt) profile="$tok" ;;
+        aigw) profile="api" ;;
         *) [ -z "$acct_raw" ] && acct_raw="$tok" ;;
       esac
     done
     [ -n "$eng" ] || eng="claude"
+    if [ "$eng" = "codex" ]; then
+      [ -n "$profile" ] || profile="chatgpt"
+    else
+      profile=""
+    fi
     acct=""
     [ -n "$acct_raw" ] && acct="$(bash "${BASH_SOURCE[0]}" resolve-account "$acct_raw")"
-    printf '%s|%s|%s\n' "$b" "$eng" "$acct"
+    printf '%s|%s|%s|%s\n' "$b" "$eng" "$acct" "$profile"
     exit 0
     ;;
   pick-color)
@@ -214,7 +223,7 @@ PY
     # CD_BRANCH or mis-order the multi-step spawn (a codex master did exactly that when the steps
     # were inline in the command body — the pane came up as an unbound master). Prints the new
     # pane id on success. Off-tmux / unresolved id -> exit 2 (caller gives manual steps).
-    S="$(bash "$0" resolve-spawn "$*")"; b="${S%%|*}"; rest="${S#*|}"; eng="${rest%%|*}"; acct="${rest#*|}"
+    S="$(bash "$0" resolve-spawn "$*")"; b="${S%%|*}"; rest="${S#*|}"; eng="${rest%%|*}"; rest="${rest#*|}"; acct="${rest%%|*}"; profile="${rest#*|}"
     [ -n "$b" ] || { echo "spawn-branch: could not resolve a branch id from '$*'" >&2; exit 2; }
     { [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; } || { echo "spawn-branch: not in a tmux pane (TMUX_PANE unset)" >&2; exit 2; }
     [ -n "$eng" ] || eng="claude"
@@ -231,7 +240,7 @@ PY
       # shows the decorated title instead of the bare id (claude self-titles live, needs none).
       st="$(jq -r --arg x "$b" '.branches[$x].stable_title // $x' "$root/.conductor/registry.json" 2>/dev/null || echo "$b")"
       tmux set -p -t "$np" @custom_title "$st"
-      tmux send-keys -t "$np" "CD_BRANCH='$b'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --dangerously-bypass-hook-trust \"$prompt\"" Enter
+      tmux send-keys -t "$np" "CD_BRANCH='$b'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --profile '$profile' --dangerously-bypass-hook-trust \"$prompt\"" Enter
     else
       tmux send-keys -t "$np" "CD_BRANCH='$b'${acct:+ CLAUDE_CONFIG_DIR='$acct'} claude \"$prompt\"" Enter
     fi
