@@ -38,6 +38,10 @@ case "$sub" in
     # NO branch id, so a codex pane became invisible to cd-broadcast / cd-notify / the cd-enter
     # already-exists check. Matcher (2) stays for panes spawned before this change.
     b="${1:-}"; [ -n "$b" ] || exit 0
+    # "master" is the natural word callers use for the control-room pane, but that pane is stamped
+    # @cd_branch=CD-MAIN (session-start.sh), not "master". Accept "master" as an alias so a branch's
+    # cd-notify/broadcast resolves the master without the caller having to know the CD-MAIN id.
+    [ "$b" = "master" ] && b="CD-MAIN"
     [ -n "${TMUX:-}" ] || exit 0
     # title is read last so a '|' inside it cannot shift the earlier fields.
     while IFS='|' read -r pid cur mark title; do
