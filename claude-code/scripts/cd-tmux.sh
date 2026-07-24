@@ -63,10 +63,15 @@ case "$sub" in
       tmux select-layout -t "$win" even-horizontal 2>/dev/null; exit 0
     fi
     tmux select-layout -t "$win" main-horizontal 2>/dev/null
+    # Find the explainer pane by @cd_branch FIRST (conductor's own metadata, codex-proof), then
+    # fall back to a title match for legacy panes. A codex explainer overwrites pane_title with its
+    # cwd name, so a title-only match missed it and the two-row layout kept recurring — same root
+    # cause as find-pane's matcher (origin: CD-E01 diag 2026-07-24).
     exp=""
-    while IFS='|' read -r pid title; do
+    while IFS='|' read -r pid mark title; do
+      [ "$mark" = "CD-E01" ] && { exp="$pid"; break; }
       case "$title" in *CD-E01*) exp="$pid"; break ;; esac
-    done < <(tmux list-panes -t "$win" -F '#{pane_id}|#{pane_title}' 2>/dev/null)
+    done < <(tmux list-panes -t "$win" -F '#{pane_id}|#{@cd_branch}|#{pane_title}' 2>/dev/null)
     if [ -n "$exp" ] && [ "$exp" != "$me" ]; then
       tmux join-pane -h -s "$exp" -t "$me" 2>/dev/null
       btop=$(tmux list-panes -t "$win" -F '#{pane_top}' 2>/dev/null | sort -n | tail -1)
