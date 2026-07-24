@@ -47,7 +47,12 @@ question".
   **auto-rebinds** it: the pane comes back as a fresh CD-E01. (Old `bindings/*.json` are
   tiny gitignored leftovers — harmless.)
 
-- Otherwise spawn it (one Bash call; gray accent = the non-authoritative side channel):
+- Otherwise spawn it. **Engine: default `claude`; pass `codex` as the argument
+  (`/conductor-cc:cd-explainer codex`) to spawn a codex-driven explainer** — the
+  `CD_ROLE=explainer` SessionStart binding is engine-neutral (both engines' hooks read the same
+  `explainer-context.sh` charter SoT). Shared setup (gray accent = the non-authoritative side
+  channel; `@cd_branch=CD-E01` is conductor's own metadata so cd-notify/broadcast/find-pane can
+  target the pane regardless of the engine's own title):
 
   ```bash
   # Adaptive layout via the shared script (slash-command $1/$2 substitution would clobber an
@@ -55,17 +60,31 @@ question".
   # below); ≤4 → even-horizontal. The script always exits 0, safe in the &&-chain below.
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "CD-E01" && \
+  tmux set -p -t "$NP" @cd_branch "CD-E01" && \
   tmux select-pane -t "$NP" -P "fg=colour245" && \
   tmux set -w -t "$NP" pane-border-status top && \
-  bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-explainer/scripts/cd-tmux.sh" relayout "$TMUX_PANE" && \
-  tmux send-keys -t "$NP" "CD_ROLE=explainer claude 'Greet in the working language of the user: state your role and its boundaries, then wait for questions.'" Enter
+  bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-explainer/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
   ```
 
-  `CD_ROLE=explainer` makes the SessionStart hook auto-bind the session as the explainer
-  (no brief needed) and rename it to `[CD-E01][sidecar][explainer] Dirty questions`.
+  Then launch the chosen engine into `$NP` — pick ONE:
+
+  ```bash
+  # claude (default):
+  tmux send-keys -t "$NP" "CD_ROLE=explainer claude 'Greet in the working language of the user: state your role and its boundaries, then wait for questions.'" Enter
+
+  # codex (argument = codex): pin CODEX_HOME + bypass hook-trust (codex silently refuses an
+  # untrusted hook — here conductor's own repo file), and stamp @custom_title because codex
+  # overwrites pane_title with the cwd name:
+  tmux set -p -t "$NP" @custom_title "[CD-E01][sidecar][explainer] Dirty questions" && \
+  tmux send-keys -t "$NP" "CD_ROLE=explainer${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --dangerously-bypass-hook-trust 'Greet in the working language of the user: state your role and its boundaries, then wait for questions.'" Enter
+  ```
+
+  `CD_ROLE=explainer` makes the SessionStart hook auto-bind the session as the explainer (no brief
+  needed); the claude hook also renames the pane to `[CD-E01][sidecar][explainer] Dirty questions`
+  (codex can't self-title, hence the `@custom_title` stamp above).
 
 **Without tmux**, tell the user: open a new terminal in this project and run
-`CD_ROLE=explainer claude`.
+`CD_ROLE=explainer claude` (or, for codex, `CD_ROLE=explainer codex --dangerously-bypass-hook-trust`).
 
 Notes:
 - The explainer may read across `.conductor/` state to answer (label source authority when it

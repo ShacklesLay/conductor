@@ -23,6 +23,30 @@ INPUT="$(cat 2>/dev/null || true)"
 sid="$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
 cwd="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
 
+# CD_ROLE=explainer (no CD_BRANCH) -> the fixed dirty-questions sidecar (CD-E01). Mirror the
+# claude session-start explainer path: bind role=explainer/branch_id=CD-E01, inject the shared
+# charter (explainer-context.sh — the SAME SoT the claude side reads), emit via the SessionStart
+# envelope. Handled BEFORE the CD_BRANCH guard because the explainer carries no CD_BRANCH.
+if [ -z "${CD_BRANCH:-}" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
+  xdir=""
+  d="${cwd:-$PWD}"
+  while [ -n "$d" ] && [ "$d" != "/" ]; do
+    [ -d "$d/.conductor" ] && { xdir="$d/.conductor"; break; }
+    d="$(dirname "$d")"
+  done
+  [ -n "$xdir" ] || exit 0
+  if [ -n "$sid" ]; then
+    mkdir -p "$xdir/bindings" 2>/dev/null
+    printf '{"session_id":"%s","role":"explainer","branch_id":"CD-E01"}\n' "$sid" \
+      > "$xdir/bindings/$sid.json" 2>/dev/null || true
+  fi
+  xctx="$(bash "$SCRIPT_DIR/../claude-code/scripts/explainer-context.sh" 2>/dev/null || true)"
+  [ -n "$xctx" ] || exit 0
+  jq -nc --arg c "$xctx" \
+    '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}' 2>/dev/null || exit 0
+  exit 0
+fi
+
 # No branch requested -> ordinary codex session, stay completely silent.
 [ -n "${CD_BRANCH:-}" ] || exit 0
 
