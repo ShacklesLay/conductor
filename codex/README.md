@@ -11,10 +11,10 @@ The conductor kernel was already engine-agnostic: every piece of durable state i
 tmux pane running *any* CLI can be a branch. The only Claude coupling was in **delivery**: getting
 the brief into a fresh session.
 
-So the adapter is one file. All context text comes from `../claude-code/scripts/branch-context.sh`,
-the single source of truth shared by both engines; `session-start.sh` only wraps it in codex's
-SessionStart envelope — which uses the same `hookSpecificOutput.additionalContext` schema as
-Claude Code.
+So each adapter remains a thin event shim. Shared behavior lives under
+`../claude-code/scripts/`: `session-start.sh` wraps the shared branch context in Codex's
+SessionStart envelope, while `posttooluse-sync.sh` delegates the guarded registry transition to
+the shared registry helper.
 
 ## Install
 
@@ -24,16 +24,19 @@ codex reads hooks from the codex home, not from the project, so this is a one-ti
 CH="${CODEX_HOME:-$HOME/.codex}"
 DIR="$(pwd)/codex"                            # absolute paths required
 cp "$CH/hooks.json" "$CH/hooks.json.bak"      # if you already have hooks
-jq --arg ss "$DIR/session-start.sh" --arg stop "$DIR/stop-wip-nudge.sh" --arg mg "$DIR/pretooluse-mergegate.sh" \
+jq --arg ss "$DIR/session-start.sh" --arg stop "$DIR/stop-wip-nudge.sh" \
+   --arg mg "$DIR/pretooluse-mergegate.sh" --arg post "$DIR/posttooluse-sync.sh" \
    '.hooks.SessionStart = [{"hooks":[{"type":"command","command":$ss,"timeout":10}]}]
   | .hooks.Stop         = [{"hooks":[{"type":"command","command":$stop,"timeout":10}]}]
-  | .hooks.PreToolUse   = [{"hooks":[{"type":"command","command":$mg,"timeout":10}]}]' \
+  | .hooks.PreToolUse   = [{"hooks":[{"type":"command","command":$mg,"timeout":10}]}]
+  | .hooks.PostToolUse  = [{"hooks":[{"type":"command","command":$post,"timeout":10}]}]' \
    "$CH/hooks.json" > /tmp/h.json && mv /tmp/h.json "$CH/hooks.json"
 ```
 
-All three hooks are silent no-ops outside their trigger (`SessionStart`/`Stop` do nothing unless
+All four hooks are silent no-ops outside their trigger (`SessionStart`/`Stop` do nothing unless
 the session is a conductor branch pane; `PreToolUse` merge-gate does nothing unless a `.merge-lock`
-is set in a `.conductor/` above cwd), so installing them machine-wide is safe.
+is set in a `.conductor/` above cwd; `PostToolUse` only reconciles the current branch when its
+completion report exists), so installing them machine-wide is safe.
 
 Then: `/conductor-cc:cd-enter <branch-id> codex` (ChatGPT subscription by default) or
 `/conductor-cc:cd-enter <branch-id> codex api` for a custom API provider.
@@ -100,3 +103,17 @@ The shared logic (checkpoint rebase, 20-action threshold, 30-min cooldown, block
 `stop-wip-nudge.sh` are both thin shims that exec it with their engine name. Registered under the
 `Stop` event in `$CODEX_HOME/hooks.json` (see Install). codex has no `SessionEnd`, but `Stop` (fires
 at each turn end) is the one the nudge needs.
+
+## PostToolUse hook — completion status sync
+
+Claude's `PostToolUse` hook historically moved a branch to `report_ready` after
+`completion-report.md` was written. Codex supports the same event, but Codex tools do not share a
+single `file_path` input field. `posttooluse-sync.sh` therefore first requires the current branch's
+canonical report suffix to appear in the successful tool's serialized input, then passes only
+the resolved current branch to the engine-neutral transition in
+`claude-code/scripts/registry.py`. A pane spawned by `cd-enter` supplies `CD_BRANCH`; an
+off-tmux/manual `$cd-bind` session falls back to the binding that `lib.sh` resolves from the hook
+payload's `session_id`. The core checks the report on disk and permits only
+`active|completion_suggested → report_ready`. Missing or stale reports, sibling targets, repeat
+delivery, and terminal or unknown states are safe no-ops. The hook remains subject to the same
+trust rule described above.

@@ -7,18 +7,24 @@ Used by hooks (which have ${CLAUDE_PLUGIN_ROOT}); NOT relied on by slash command
 Subcommands:
   render-branch-map <conductor_dir>   Re-render branch-map.md FROM registry.json.
   validate <conductor_dir>            Exit non-zero if registry.json is malformed.
+  mark-report-ready <dir> <branch>    Safely transition the current branch after
+                                      its completion report exists.
 
 The model authors registry.json content (add branches, set states) per command
 instructions; this script keeps the human-readable view in sync and validates shape.
 """
 import json
 import os
+import re
 import sys
+import tempfile
 
 STATES = {
     "planned", "brief_ready", "active", "blocked", "completion_suggested",
     "report_ready", "merge_pending", "merged", "rejected", "archived",
 }
+REPORT_COMPLETABLE_STATES = {"active", "completion_suggested"}
+BRANCH_ID_RE = re.compile(r"CD-[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 
 
 def load(conductor_dir):
@@ -129,6 +135,118 @@ def render_branch_map(conductor_dir):
     return 0
 
 
+def current_branch(conductor_dir):
+    """Resolve the caller's branch without trusting the requested target."""
+    branch_id = os.environ.get("CD_BRANCH", "").strip()
+    if branch_id:
+        return branch_id
+
+    session_id = os.environ.get("CLAUDE_SESSION_ID", "").strip()
+    if not session_id:
+        return ""
+    try:
+        with open(os.path.join(conductor_dir, "bindings", f"{session_id}.json"), "r") as f:
+            binding = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(binding, dict):
+        return ""
+    if binding.get("role") != "branch":
+        return ""
+    return str(binding.get("branch_id") or "").strip()
+
+
+def write_atomic(path, value):
+    """Replace a JSON file atomically in place while preserving its mode."""
+    directory = os.path.dirname(path)
+    mode = os.stat(path).st_mode & 0o777
+    fd, tmp_path = tempfile.mkstemp(prefix=".registry.", suffix=".tmp", dir=directory)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w") as f:
+            json.dump(value, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def mark_report_ready(conductor_dir, target_branch):
+    """Apply the single allowed completion-report transition.
+
+    This is the engine-neutral privileged core used by the Claude and Codex hook
+    adapters. It fails closed unless the target is the current branch, the report
+    exists at the canonical path, and the source state is completable.
+    """
+    if not BRANCH_ID_RE.fullmatch(target_branch):
+        print(f"invalid branch id: {target_branch!r}", file=sys.stderr)
+        return 1
+
+    caller_branch = current_branch(conductor_dir)
+    if not caller_branch:
+        print("current branch is unresolved", file=sys.stderr)
+        return 1
+    if caller_branch != target_branch:
+        print(
+            f"refusing report-ready transition for {target_branch}: "
+            f"current branch is {caller_branch}",
+            file=sys.stderr,
+        )
+        return 1
+
+    registry_path = os.path.join(conductor_dir, "registry.json")
+    try:
+        reg = load(conductor_dir)
+    except (OSError, ValueError) as e:
+        print(f"registry.json unreadable: {e}", file=sys.stderr)
+        return 1
+    if not isinstance(reg, dict) or not isinstance(reg.get("branches"), dict):
+        print("registry.json has no branches object", file=sys.stderr)
+        return 1
+
+    branch = reg["branches"].get(target_branch)
+    if not isinstance(branch, dict):
+        print(f"branch not found in registry: {target_branch}", file=sys.stderr)
+        return 1
+
+    status = branch.get("status")
+    if status == "report_ready":
+        return 0
+    if status not in REPORT_COMPLETABLE_STATES:
+        print(
+            f"refusing report-ready transition for {target_branch}: "
+            f"protected or incomplete state {status!r}",
+            file=sys.stderr,
+        )
+        return 1
+
+    report_path = os.path.join(
+        conductor_dir, "branches", target_branch, "completion-report.md"
+    )
+    if not os.path.isfile(report_path):
+        print(f"completion report missing: {report_path}", file=sys.stderr)
+        return 1
+
+    branch["status"] = "report_ready"
+    try:
+        write_atomic(registry_path, reg)
+    except OSError as e:
+        print(f"could not update registry.json: {e}", file=sys.stderr)
+        return 1
+    render_branch_map(conductor_dir)
+    return 0
+
+
 def validate(conductor_dir):
     try:
         reg = load(conductor_dir)
@@ -159,6 +277,11 @@ def main(argv):
         return render_branch_map(conductor_dir)
     if cmd == "validate":
         return validate(conductor_dir)
+    if cmd == "mark-report-ready":
+        if len(argv) != 4:
+            print("usage: registry.py mark-report-ready <conductor_dir> <branch_id>", file=sys.stderr)
+            return 2
+        return mark_report_ready(conductor_dir, argv[3])
     print(f"unknown subcommand: {cmd}", file=sys.stderr)
     return 2
 

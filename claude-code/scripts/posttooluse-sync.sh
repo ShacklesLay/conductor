@@ -48,9 +48,10 @@ case "$rel" in
     # The branch wrote its report (via /conductor-cc:cd-complete, i.e. user-confirmed). The branch
     # cannot edit registry.json through tools, so the hook performs the transition.
     bid="${rel#branches/}"; bid="${bid%/completion-report.md}"
-    if [ -n "$bid" ]; then
-      set_state "$bid" report_ready
-      render
+    if [ -n "$bid" ] && [ -n "$BRANCH_ID" ]; then
+      CD_BRANCH="$BRANCH_ID" \
+        python3 "$SCRIPT_DIR/registry.py" mark-report-ready "$CD_DIR" "$bid" \
+        >/dev/null 2>&1 || true
     fi
     ;;
 esac

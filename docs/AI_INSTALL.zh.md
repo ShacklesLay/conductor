@@ -116,11 +116,12 @@ bash scripts/install.sh
 claude plugin validate ./claude-code                     # manifest OK
 ./sync-commands.sh --check                               # 命令生成物与源零漂移(改过命令后必跑)
 python3 claude-code/scripts/registry.py validate .conductor   # 某项目的 registry.json 形状/状态合法
+jq -e '.hooks.SessionStart and .hooks.PostToolUse' "${CODEX_HOME:-$HOME/.codex}/hooks.json" >/dev/null
 ```
 
 在一个真实项目里跑一遍 `/conductor-cc:cd-init` → `cd-branch` → `cd-enter`,确认:分支 pane 起在 master 旁、
-SessionStart 把 brief 注入了分支、`branch-map.md` 随 registry 变化重渲。若分支起来却**没有 brief**,几乎一定是
-第 1c 节的 cache/hook 没接对。
+SessionStart 把 brief 注入了分支、`cd-enter` 报告 Codex 的 `SessionStart + PostToolUse` 均就位、
+`branch-map.md` 随 registry 变化重渲。若分支起来却**没有 brief**,几乎一定是第 1c 节的 cache/hook 没接对。
 
 ## 交给 AI 一键安装
 

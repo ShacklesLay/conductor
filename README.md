@@ -52,7 +52,7 @@ engine story are different:
 | **Branches** | Conceptual "user-enterable sessions" | Real **tmux panes** spawned beside the master (`cd-tmux.sh`), each seeded with its brief by a `SessionStart` hook. |
 | **Engines** | Claude Code adapter *or* Codex skill, driven separately | **One master, mixed engines.** A single master orchestrates Claude Code *and* Codex branch panes over tmux; the registry carries an `engine` field; both engines share one branch-context source of truth. See [`codex/README.md`](codex/README.md). |
 | **Commands** | Two hand-maintained command sets that can drift | **Single source.** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) generates *both* the Claude slash-commands and the Codex skills. Generated files carry an `AUTO-GENERATED … DO NOT EDIT` header. See [`commands-src/README.md`](commands-src/README.md). |
-| **Enforcement** | Protocol rules in prose | Live harness hooks: `SessionStart` injects the brief + cross-branch invariants; a `Stop` hook nudges you to checkpoint `wip.md`; `PreToolUse` guards firewall the master and gate merges. |
+| **Enforcement** | Protocol rules in prose | Live harness hooks: `SessionStart` injects the brief + cross-branch invariants; `PostToolUse` reconciles derived state and completion reports; a `Stop` hook nudges you to checkpoint `wip.md`; `PreToolUse` guards firewall the master and gate merges. |
 | **Docs governance** | A README + a review checklist | A "graduation" docs system (`docs/`): one source-of-truth tree with categories, dated snapshots, and a `docs_tool.py` linter. See [`docs/README.md`](docs/README.md). |
 
 The **protocol** (clean master, interactive branches, dirty explainer, dependency-aware waves,
@@ -91,7 +91,8 @@ was rebuilt.
 │   ├── README.md                    #   install + the three measured gotchas + merge gate
 │   ├── session-start.sh             #   codex SessionStart hook → injects branch context
 │   ├── stop-wip-nudge.sh            #   codex Stop hook → wip checkpoint nudge
-│   └── pretooluse-mergegate.sh      #   codex merge gate (parity with claude)
+│   ├── pretooluse-mergegate.sh      #   codex merge gate (parity with claude)
+│   └── posttooluse-sync.sh          #   completion report → report_ready
 ├── skills/                          # Codex skills: conductor (protocol) + cd-* (AUTO-GENERATED)
 │   └── cd-*/ , conductor/
 ├── scripts/install.sh               # installs the codex skills into $CODEX_HOME/skills
@@ -158,7 +159,8 @@ and `api` selects a user-defined `model_provider`. The legacy `aigw` token remai
 compatibility alias for `api`, but the conductor interface does not depend on any particular
 gateway or deployment name.
 
-`cd-enter` checks the hook is present when it spawns a codex pane and warns if not.
+`cd-enter` checks both required Codex hooks (`SessionStart` and `PostToolUse`) before it spawns a
+Codex pane and warns if either is missing.
 
 ## Core protocol
 

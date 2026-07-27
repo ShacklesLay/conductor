@@ -11,6 +11,8 @@ description: "Start (or jump to) a branch in its own session — auto-opens a tm
 A='$ARGUMENTS'; B="${A%% *}"
 echo "--- brief ($B) ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /conductor-cc:cd-branch first."
 echo "project-root: $PWD"
+H="${CODEX_HOME:-$HOME/.codex}/hooks.json"
+if [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H"; then echo "codex-hooks: SessionStart + PostToolUse present in $H ✓"; elif [ -f "$H" ] && grep -qs SessionStart "$H"; then echo "codex-hooks: ⚠ SessionStart present but PostToolUse missing in $H — cd-complete reports would remain active. Reinstall hooks from codex/README.md."; else echo "codex-hooks: ⚠ required hooks missing in $H — install them from codex/README.md before spawning a codex branch."; fi
 if [ -n "$TMUX" ]; then P="$(bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-enter/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "tmux: pane ${P%%|*} already titled '$B' — focus it, don't respawn" || echo "tmux: available, no pane for '$B' yet — spawn it"; else echo "tmux: NOT available — give the user the manual steps"; fi
 ```
 

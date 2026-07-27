@@ -44,7 +44,7 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 | **分支** | 概念上的「用户可进入 session」 | 真实的 **tmux pane**,起在 master 旁边(`cd-tmux.sh`),每个由 `SessionStart` hook 注入其 brief。 |
 | **引擎** | Claude Code adapter *或* Codex skill,各自独立驱动 | **一个 master,混合引擎。** 单个 master 通过 tmux 同时编排 Claude Code *和* Codex 分支 pane;registry 带 `engine` 字段;两引擎共用一份 branch-context 源。见 [`codex/README.md`](codex/README.md)。 |
 | **命令** | 两套手维护、会漂移的命令 | **单一源。** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) 同时生成 Claude 斜杠命令和 Codex skill。生成物带 `AUTO-GENERATED … DO NOT EDIT` 头。见 [`commands-src/README.md`](commands-src/README.md)。 |
-| **强制** | 协议规则是文字 | live harness hook:`SessionStart` 注入 brief + 跨分支不变量;`Stop` hook 提醒 checkpoint `wip.md`;`PreToolUse` guard 给 master 设防火墙、给合并设闸。 |
+| **强制** | 协议规则是文字 | live harness hook:`SessionStart` 注入 brief + 跨分支不变量;`PostToolUse` 对齐派生状态和 completion report;`Stop` hook 提醒 checkpoint `wip.md`;`PreToolUse` guard 给 master 设防火墙、给合并设闸。 |
 | **文档治理** | 一份 README + 一份 review checklist | 「毕业制」文档体系(`docs/`):单一 source-of-truth 树 + category + 带日期快照 + `docs_tool.py` linter。见 [`docs/README.md`](docs/README.md)。 |
 
 **协议**(干净 master、交互式分支、脏解释、依赖感知 wave、显式合并门)承自上游,依然成立;底下的**机器**被重建了。
@@ -81,7 +81,8 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 │   ├── README.md                    #   安装 + 三个实测坑 + 合并门
 │   ├── session-start.sh             #   codex SessionStart hook → 注入分支 context
 │   ├── stop-wip-nudge.sh            #   codex Stop hook → wip checkpoint 提醒
-│   └── pretooluse-mergegate.sh      #   codex 合并门(与 claude 对齐)
+│   ├── pretooluse-mergegate.sh      #   codex 合并门(与 claude 对齐)
+│   └── posttooluse-sync.sh          #   completion report → report_ready
 ├── skills/                          # Codex skills:conductor(协议)+ cd-*(自动生成)
 │   └── cd-*/ , conductor/
 ├── scripts/install.sh               # 把 codex skill 装进 $CODEX_HOME/skills
@@ -138,7 +139,7 @@ bash scripts/install.sh    # 把 `conductor` + 全部 cd-* skill 装进 $CODEX_H
 /conductor-cc:cd-enter <branch-id> codex
 ```
 
-`cd-enter` 起 codex pane 时会检查 hook 是否就位,缺了会警告。
+`cd-enter` 起 codex pane 前会检查 `SessionStart` 和 `PostToolUse` 两个必需 hook,任一缺失都会警告。
 
 ## 核心协议
 
