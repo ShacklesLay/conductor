@@ -52,7 +52,7 @@ engine story are different:
 | **Branches** | Conceptual "user-enterable sessions" | Real **tmux panes** spawned beside the master (`cd-tmux.sh`), each seeded with its brief by a `SessionStart` hook. |
 | **Engines** | Claude Code adapter *or* Codex skill, driven separately | **One master, mixed engines.** A single master orchestrates Claude Code *and* Codex branch panes over tmux; the registry carries an `engine` field; both engines share one branch-context source of truth. See [`codex/README.md`](codex/README.md). |
 | **Commands** | Two hand-maintained command sets that can drift | **Single source.** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) generates *both* the Claude slash-commands and the Codex skills. Generated files carry an `AUTO-GENERATED … DO NOT EDIT` header. See [`commands-src/README.md`](commands-src/README.md). |
-| **Enforcement** | Protocol rules in prose | Live harness hooks: `SessionStart` injects the brief + cross-branch invariants; `PostToolUse` reconciles derived state and completion reports; a `Stop` hook nudges you to checkpoint `wip.md`; `PreToolUse` guards firewall the master and gate merges. |
+| **Enforcement** | Protocol rules in prose | Live hooks plus an engine-neutral lifecycle core: `SessionStart` injects/rebinds verified branch context; `PostToolUse` reconciles completion reports; `registry.py` atomically begins/aborts/finalizes merges; `PreToolUse` protects master records and immutable archives. |
 | **Docs governance** | A README + a review checklist | A "graduation" docs system (`docs/`): one source-of-truth tree with categories, dated snapshots, and a `docs_tool.py` linter. See [`docs/README.md`](docs/README.md). |
 
 The **protocol** (clean master, interactive branches, dirty explainer, dependency-aware waves,
@@ -68,7 +68,7 @@ was rebuilt.
 | **Dirty explainer** (`[CD-E01][sidecar]`) | Long explanations, background learning, "I don't fully get this yet" questions. | Learn freely without contaminating the master. It may read across sessions on demand, but is non-authoritative and never merges by default. |
 | **Dispatch** (`[CD-DISPATCH][routing]`, optional) | "Should we open a session? parallel or serial? which wave next?" | Keeps session-planning meta-debate out of the master. |
 | **Wave plan** | Which branches can run now vs. must wait on a prerequisite. | Work starts in the right order instead of pretending every branch is parallel. |
-| **Merge gate** | A branch returns only through a completion report, after you confirm. | The master grows through deliberate knowledge, not accidental context spillover. |
+| **Merge gate** | A branch returns only through an independently verified completion report and immutable short archive. | The active snapshot stays small; closed history remains durable without entering every session. |
 
 ## Repository layout
 
@@ -88,10 +88,10 @@ was rebuilt.
 │   │                                #   session-start.sh, branch-context.sh, *-nudge.sh, guards)
 │   └── skills/conductor-cc/         #   the conductor-cc protocol skill + reference templates
 ├── codex/                           # Codex engine adapter (run codex-driven branch panes)
-│   ├── README.md                    #   install + the three measured gotchas + merge gate
+│   ├── README.md                    #   install + measured gotchas + merge lifecycle
 │   ├── session-start.sh             #   codex SessionStart hook → injects branch context
 │   ├── stop-wip-nudge.sh            #   codex Stop hook → wip checkpoint nudge
-│   ├── pretooluse-mergegate.sh      #   codex merge gate (parity with claude)
+│   ├── pretooluse-mergegate.sh      #   codex immutable merge-archive guard
 │   └── posttooluse-sync.sh          #   completion report → report_ready
 ├── skills/                          # Codex skills: conductor (protocol) + cd-* (AUTO-GENERATED)
 │   └── cd-*/ , conductor/
@@ -146,8 +146,8 @@ Then start a **new** Codex session (skills are cataloged at session start) and d
 The two steps above let an agent *drive* Conductor. This is different: it lets a **codex-driven
 pane run as a branch** under a master, so one master can orchestrate a mix of Claude Code and
 Codex branches. It is a one-time, machine-level hook install (codex reads hooks from the codex
-home, not the repo). See **[`codex/README.md`](codex/README.md)** for the steps and the three
-measured gotchas. Once installed:
+home, not the repo). See **[`codex/README.md`](codex/README.md)** for the steps and measured
+gotchas. Once installed:
 
 ```text
 /conductor-cc:cd-enter <branch-id> codex             # ChatGPT subscription (default)
@@ -174,9 +174,12 @@ Conductor follows a few hard rules (engine-neutral — enforced by hooks where t
 6. Branches are not assumed parallel; Conductor plans dependency-aware waves before opening threads.
 7. The dispatch session handles session-planning debate and returns only final routing decisions to the master.
 8. Completion reports are generated only after the user confirms branch completion.
-9. The master session merges only after explicit user approval.
+9. Proposed global decisions receive an explicit `accepted/rejected/deferred/needs_user`
+   disposition. User confirmation is the default; a project convention may explicitly delegate
+   low-risk acceptance to the master.
 10. Explainer branches default to no merge, even though the explainer may read across all session contexts on demand.
-11. Branch-local global decisions must be confirmed in the master session.
+11. `master-snapshot.md` contains only active constraints and unresolved items; closed merge
+    records are deterministic immutable files under `.conductor/snapshots/merges/`.
 
 ## Session naming
 

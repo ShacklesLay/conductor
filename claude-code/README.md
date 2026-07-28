@@ -12,7 +12,7 @@ version leans on the harness:
 | --- | --- |
 | Master never sees a branch's raw history | branches are **separate sessions** (separate context windows) + the SessionStart hook injects only the right context |
 | Master never bulk-reads code/web into itself | **PreToolUse read-firewall** → delegate to the built-in **Explore** subagent / `cd-research` |
-| No merge without an approved report | **PreToolUse merge-gate** + the `cd-merge-verify` subagent |
+| No merge without an approved report | `cd-merge-verify` + fail-closed `registry.py finalize-merge` |
 | A branch can't corrupt master records | **PreToolUse branch-write-guard** |
 | Human view never drifts from state | **PostToolUse** renders `branch-map.md` from `registry.json` |
 | Distilled state survives long sessions | **PreCompact** staleness nudge |
@@ -54,8 +54,8 @@ appended to `.conductor/notify-log.jsonl`. Durable facts still go through INVARI
 ## State (`.conductor/` in the project)
 
 `registry.json` (source of truth) · `branch-map.md` (rendered) · `master-snapshot.md`
-(what the master is reseeded with) · `branches/CD-NNN/{brief,wip,ledger,completion-report}.md` ·
-`bindings/<session-id>.json` (gitignored) · `snapshots/`.
+(active/unresolved context only) · `branches/CD-NNN/{brief,wip,ledger,completion-report,merge-record}.md` ·
+`bindings/<session-id>.json` (gitignored) · immutable `snapshots/merges/CD-NNN.md`.
 
 Per-branch durable state is split by lifecycle: **`wip.md`** is the volatile control-state
 snapshot — `cd-refresh` prunes it to current state on every refresh — while **`ledger.md`** is

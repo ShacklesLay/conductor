@@ -5,13 +5,13 @@
 > status 列取各文件 banner 原文；category=UNKNOWN = 未解析出 banner（待 lint / reap 处置）。
 > 不含 infra 文件（README.md / INDEX.md / docs_tool.py）。
 
-## UNKNOWN（3）
+## REFERENCE（3）
 
 | 文件 | 日期 | category | status | origin | 标题 |
 | --- | --- | --- | --- | --- | --- |
-| [AI_INSTALL.zh.md](AI_INSTALL.zh.md) | — | UNKNOWN | — | — | 一键交给 Codex / Claude Code 安装 |
-| [DESIGN.zh.md](DESIGN.zh.md) | — | UNKNOWN | — | — | Conductor 设计说明 |
-| [REVIEW_CHECKLIST.zh.md](REVIEW_CHECKLIST.zh.md) | — | UNKNOWN | — | — | 审核清单 |
+| [AI_INSTALL.zh.md](AI_INSTALL.zh.md) | — | REFERENCE | active SoT | Conductor | 安装指南 |
+| [DESIGN.zh.md](DESIGN.zh.md) | — | REFERENCE | active SoT | Conductor | Conductor 设计说明 |
+| [REVIEW_CHECKLIST.zh.md](REVIEW_CHECKLIST.zh.md) | — | REFERENCE | active SoT | Conductor | 审核清单 |
 
 ## 工作区未毕业产物（兜底扫描，0）
 

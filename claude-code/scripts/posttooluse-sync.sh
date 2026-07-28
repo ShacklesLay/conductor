@@ -19,30 +19,9 @@ case "$target_abs" in */.conductor/*) rel="${target_abs##*/.conductor/}" ;; esac
 
 render() { python3 "$SCRIPT_DIR/registry.py" render-branch-map "$CD_DIR" >/dev/null 2>&1 || true; }
 
-set_state() {
-  local bid="$1" st="$2" tmp
-  tmp="$(mktemp 2>/dev/null)" || return 0
-  if jq --arg b "$bid" --arg s "$st" '(.branches[$b].status) = $s' "$CD_REGISTRY" > "$tmp" 2>/dev/null; then
-    mv "$tmp" "$CD_REGISTRY" 2>/dev/null || rm -f "$tmp"
-  else
-    rm -f "$tmp"
-  fi
-}
-
 case "$rel" in
   registry.json)
     render
-    ;;
-  master-snapshot.md)
-    # If a merge just landed, flip the branch to merged and clear the lock.
-    if cd_is_master && [ -f "$CD_DIR/.merge-lock" ]; then
-      mb="$(cat "$CD_DIR/.merge-lock" 2>/dev/null | tr -d '[:space:]')"
-      if [ -n "$mb" ] && [ -f "$CD_DIR/branches/$mb/report.approved" ]; then
-        set_state "$mb" merged
-        rm -f "$CD_DIR/.merge-lock"
-        render
-      fi
-    fi
     ;;
   branches/*/completion-report.md)
     # The branch wrote its report (via /conductor-cc:cd-complete, i.e. user-confirmed). The branch

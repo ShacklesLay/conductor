@@ -1,76 +1,134 @@
-Steps (do not read the branch's working history or files — only the report above):
-1. **Verify first.** @@VERIFY_STEP@@
-2. **If REJECTED:** do not merge. Summarize what's missing for the user, remove the lock (`rm -f .conductor/.merge-lock`), and stop.
-3. **If APPROVED:** append the report's **Suggested Merge Note** to `.conductor/master-snapshot.md` (compress further and normalize terminology). The merge-gate hook allows this edit only because `report.approved` now exists. Surface any **Proposed Global Decisions** to the user for explicit confirmation before treating them as binding.
-4. **候选不变量晋升（仅当本项目有 `.conductor/INVARIANTS.md`，且报告含 `## 候选不变量` 节且非「无」）。** 逐条按下方 SOP gate + 四选一；**只 ② 派生新卡，①③④ 在本次 merge 内联完成**，保持 merge 步骤不膨胀。（若报告无该节或为「无」→ 跳过。）
+Steps (the completion report is the only branch artifact you may read; never read branch working history):
 
-   <!-- 候选不变量晋升 SOP — 与 .conductor/conventions.md「毕业 checklist」同一份，原文一致；改一处须同步另一处（garden 抓漂移）。 -->
+1. **Check Step 0.** The preamble must have successfully run `begin-merge`, which atomically
+   acquired `.conductor/.merge-lock` and changed `report_ready → merge_pending`. If it reported an
+   error, stop; never overwrite another branch's lock.
 
-   对 completion-report `## 候选不变量` 节逐条处置：先过 gate，再按形态四选一。
+2. **Verify first.** @@VERIFY_STEP@@
 
-   【Gate，不过即处置④】① 跨分支(≥2 个未来分支会撞)? ② 稳定(不绑定马上要改的代码/路径)? 任一为否 → ④。
-
-   | 处置 | 选它的判据 | 怎么做 |
-   |---|---|---|
-   | ① 账本 | 觉察型 —— 一句话规矩，你"记着"而非"调用"它；撑不起独立 skill/doc | 追加一行进 `.conductor/INVARIANTS.md`（master record，master 可直接 append）：`[scope] 规矩 —— 代价 (origin: 结论达成日/分支)`；跑 docs_tool.py invariants。本次 merge 内联完成。 |
-   | ② 做成 skill | 流程型 —— 多步、跨分支按名复用、值得 invoke 成一个单元；且现有 skill 未覆盖 | 不在本次 merge 内联；记一笔另开卡，按下方步骤做。 |
-   | ③ 进 runbook/文档 | 流程型但：窄(绑某子系统)/ 是"读"不是"invoke"/ 太小撑不起 skill / 已有枢纽文档是天然归宿 | 按下方步骤蒸馏进归宿文档 + 确保触发器命中。本次 merge 内联完成。 |
-   | ④ 否决 | 任务专属(不跨分支)或不稳定 | 留在 completion-report 自然归档，不进任何全局层；若是被推翻的旧账本条目，在账本标 ~~retired~~ + 原因，不静默删。 |
-
-   判不准 ② 还是 ③ 时默认 ③(进文档更轻、可逆；skill 占常驻触发预算，宁缺毋滥)。
-
-   **「② 做成 skill」具体步骤(独立卡，用 skill-creator)**
-   1. 【先去重，author 前必做】列现有 skill(.claude/skills/ + 插件 + 全局)，逐一比对候选：有现成 skill 已覆盖(看语义重叠不只看名字)→ 改那个，不新建；description 触发词高度重叠 → 合并或两者都收窄防互撞；确属全新流程 → 才进 2。
-   2. 调 skill-creator 起草：body 要薄 —— 只串步骤 + 路由到 docs/ SoT，不复制正文(学 research-discipline 指向 RESEARCH_PROTOCOL.md)。
-   3. description = 触发条件 + 该 skill 做什么；跑 skill-creator 的 eval 验触发、确认不误伤现有 skill。
-   4. skill description 本就自动注入每 session → 不再往账本加触发行(否则双重)；原 origin 记进 skill 头部。
-
-   **「③ 进 runbook/文档」具体步骤**
-   1. 认领天然归宿枢纽文档：训练/评测 → docs/train_eval_sop.md；数据集怪癖 → docs/data_transformation/datasets/<src>.md 或 bugs_and_lessons.md；数据原则 → principles.md。
-   2. 按毕业制蒸馏(重写成结论形态，不是 mv)：结论 + 关键证据 + origin: 链接，默认 MD。
-   3. 【必做】确保有触发器能让目标分支发现这份 doc —— 三者命中其一：(a) 已被某条账本指针覆盖 → 不加新行；(b) 它是某个已被指向枢纽的叶子 → 不加新行靠链式发现；(c) 是新主题且对某类任务开工必读 → 往账本加一行指针。⚠️ (a)(b)(c) 全不命中 = 它到不了任何分支 → 不该进 runbook：要么降级① 账本，要么④ 否决。
-   4. 跑 docs_tool.py lint --file <doc> + index。
-
-   > 只有 ② 派生后续卡；①③④ 都在本次 merge 内联完成，保持 merge 步骤不膨胀。
-
-5. Editing the snapshot auto-flips the branch to `merged` and clears the lock. Confirm the Today View with `/conductor-cc:cd-status`.
-6. **Retire the merged branch (graceful; tmux pane cleanup is a no-op off-tmux).** The branch is
-   now folded in, so close its orphan session/pane and clear its leftover session state. Run as ONE Bash call:
+3. **If REJECTED:** do not merge. Summarize what is missing, then run:
 
    ```bash
    B="$ARGUMENTS"
-   # Keep the branch's working files (wip.md, refresh.ok, reviews/, scripts/) as the run
-   # record. A merged branch is terminal — it cannot be re-entered or refreshed — so there is
-   # no stale brief/wip reinjection to guard against; deleting the trail buys nothing and
-   # discards the only durable account of how the work was actually done. completion-report.md
-   # is the deliverable; the working trail stays on disk.
-   # Gracefully retire the pane (tmux only). Same pane-by-title + claude/node guard as
-   # /conductor-cc:cd-broadcast — never target a pane by index, never touch a bare shell.
+   python3 "@@PLUGIN_ROOT@@/scripts/registry.py" abort-merge ".conductor" "$B"
+   ```
+
+   This returns `merge_pending → report_ready`, removes this attempt's approval sentinel, and
+   releases only this branch's lock. Stop after reporting the rejection.
+
+4. **If APPROVED, adjudicate every Proposed Global Decision explicitly.** Record exactly one
+   disposition per item: `accepted`, `rejected`, `deferred`, or `needs_user`, with a short reason
+   and durable destination.
+
+   - Generic default: `needs_user`; ask the user before treating the decision as binding.
+   - A project convention may explicitly delegate **low-risk acceptance** to the master. Without
+     that explicit delegation, do not infer permission.
+   - `deferred` must include its trigger/owner. `needs_user` must state the unresolved question.
+   - Accepted but task-specific/history-only decisions stay in the merge archive.
+   - Only unresolved `deferred`/`needs_user` items that affect current work may temporarily enter
+     `master-snapshot.md`. Remove them when resolved. A completed branch summary or accepted
+     decision never enters the active snapshot merely because a merge happened.
+
+5. **Gate every non-empty candidate invariant before choosing a destination.** It may enter
+   `.conductor/INVARIANTS.md` only when all six answers are evidenced:
+
+   1. **Cross-branch:** names at least two future branches or recurring task classes that will use it.
+   2. **Stable:** does not depend on code, paths, services, or policy expected to change soon.
+   3. **Global-startup value:** forgetting it at session start is materially worse than discovering
+      it from the relevant doc/runbook/skill when triggered.
+   4. **High-cost recurrence:** cites a real recurrence or a concrete counterfactual failure and cost.
+   5. **Novel:** checks current AGENTS/CLAUDE instructions, active invariants, skill descriptions,
+      and natural docs/runbooks; semantic coverage counts even when wording differs.
+   6. **Executable:** one line states scope + trigger + required action + tradeoff.
+
+   Missing evidence means “do not inject globally,” not “fill it in from intuition.” Route each
+   candidate explicitly:
+
+   | Destination | Use when |
+   |---|---|
+   | Existing invariant (dedupe/replace) | Same rule already exists; update provenance only if useful. |
+   | `INVARIANTS.md` | All six gates pass and the rule is a compact awareness constraint. |
+   | Existing doc/runbook | Domain-local or read-on-demand knowledge has a natural SoT. |
+   | Existing/new skill | A reusable multi-step invoked workflow; check semantic overlap before creating one. |
+   | Merge archive only | Task-specific, unstable, redundant, or insufficiently evidenced. |
+
+   Project-file or skill changes still obey the master write firewall: create a follow-up branch
+   when routing requires implementation. Do not temporarily park such content in INVARIANTS.
+
+   **Hard capacity after this merge:** at most **40 active invariant entries** and at most **10,000
+   Unicode code points** in `INVARIANTS.md`. At capacity, admit a new entry only by deduping,
+   replacing, graduating, or explicitly retiring an existing entry in this same merge; otherwise
+   archive/re-route the candidate. Never exceed either limit, even transiently in the final file.
+
+6. **Write the canonical short merge record** at
+   `.conductor/branches/$ARGUMENTS/merge-record.md`. Compute the report digest with
+   `sha256sum`. Use this exact structure:
+
+   ```markdown
+   # Merge Record: CD-NNN
+
+   - merged_at: <UTC ISO-8601>
+   - completion_report: .conductor/branches/CD-NNN/completion-report.md
+   - completion_report_sha256: <64 lowercase hex>
+   - verifier: APPROVE
+
+   ## Summary
+   <the report's Suggested Merge Note, terminology-normalized, <=150 words>
+
+   ## Proposed Global Decisions
+   <one line per decision:
+   "- <decision>: accepted|rejected|deferred|needs_user — <reason>; destination=<path/layer>";
+   or exactly "- none">
+
+   ## Candidate invariant dispositions
+   <one line per candidate:
+   "- <candidate>: deduped|admitted|routed|archived|retired — <evidence/destination>";
+   or exactly "- none">
+
+   ## Snapshot delta
+   - none
+   ```
+
+   `Snapshot delta` lists only active unresolved items added/updated/removed during this merge.
+   The default is `none`. The branch-local record is the source for an immutable deterministic
+   archive at `.conductor/snapshots/merges/CD-NNN.md`.
+
+7. **Finalize through the engine-neutral core** (never edit the archive or registry by hand):
+
+   ```bash
+   B="$ARGUMENTS"
+   python3 "@@PLUGIN_ROOT@@/scripts/registry.py" finalize-merge \
+     ".conductor" "$B" ".conductor/branches/$B/merge-record.md"
+   ```
+
+   Finalization checks the lock, approval sentinel, canonical record path, and report SHA; creates
+   the immutable archive before marking `merged`; then clears the registry binding, binding file,
+   and lock. A failure remains safely retryable. Re-running succeeds only for byte-identical
+   archives. Confirm the Today View with `/conductor-cc:cd-status`.
+
+8. **Retire the merged branch (graceful; tmux pane cleanup is a no-op off-tmux).** Run as ONE Bash call:
+
+   ```bash
+   B="$ARGUMENTS"
+   # Keep the branch's working files as its detailed run record. completion-report.md and
+   # merge-record.md remain on disk; the immutable short record is under snapshots/merges/.
    if [ -n "$TMUX" ]; then
-     # Match the branch pane by title via the shared script (exact "CD-NNN" or decorated
-     # "[CD-NNN]…"). NOT inline awk — slash-command $1/$2 substitution clobbers awk fields.
      line=$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" find-pane "$B")
      pid=${line%%|*}; cmd=${line##*|}
      if [ -z "$pid" ]; then
        echo "no pane titled $B — nothing to retire"
      elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; then
-       echo "pane $pid ($B) runs '$cmd', not a claude session — leaving it (no kill)"
+       echo "pane $pid ($B) runs '$cmd', not an agent session — leaving it"
      else
-       # Graceful: let the session close itself first; do NOT hard-kill mid-turn and lose state.
        tmux send-keys -t "$pid" "/exit"; sleep 0.3; tmux send-keys -t "$pid" Enter
-       for i in 1 2 3 4 5 6; do          # wait up to ~6s for claude to drop back to a shell
+       for i in 1 2 3 4 5 6; do
          sleep 1
          c=$(tmux display-message -p -t "$pid" '#{pane_current_command}' 2>/dev/null) || { pid=""; break; }
-         [ "$c" = "claude" ] || [ "$c" = "node" ] || break
+         [ "$c" = "claude" ] || [ "$c" = "node" ] || [ "$c" = "codex" ] || break
        done
        [ -n "$pid" ] && tmux kill-pane -t "$pid" 2>/dev/null && echo "retired pane for $B"
      fi
    fi
    ```
-
-   Skip silently when off-tmux, the pane is gone, or it shows a bare shell (the branch already
-   exited — sending keys there would run as shell commands). If claude is genuinely mid-turn it
-   won't drop to a shell within the window and the pane is force-closed after ~6s — acceptable
-   since the report is already merged (the transcript is persisted continuously regardless).
 
 Explainer-sidecar reports never merge by default.

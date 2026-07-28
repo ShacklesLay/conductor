@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
-# Codex PreToolUse hook — MERGE GATE (the codex counterpart of claude pretooluse-guard.sh RULE B).
+# Codex PreToolUse hook — immutable merge-archive guard.
 #
-# Blocks a codex MASTER from editing .conductor/master-snapshot.md to *complete* a merge before the
-# branch's completion-report has been adversarially verified (the `report.approved` sentinel exists).
-# This is what makes cd-merge on codex as safe as on claude: without it a codex master relies on pure
-# self-discipline to order verify → sentinel → edit; with it the ordering is enforced.
+# Blocks direct writes to `.conductor/snapshots/merges/`. The engine-neutral
+# `registry.py finalize-merge` core owns that immutable archive and enforces
+# lock + approval + report-hash ordering for both Claude and Codex.
 #
-# Why a text match, not a file_path check: claude edits via Edit/Write/MultiEdit (clean
-# `tool_input.file_path`), but codex edits via `apply_patch` / shell — the target path lives inside
-# the patch body or the command string. So during the gated window we deny any tool call whose
-# serialized `tool_input` references `master-snapshot.md`. That over-blocks a *read* of the snapshot
-# too, which is fine: mid-merge the master's job is to verify first, not to poke the snapshot.
+# Claude edits carry `tool_input.file_path`; Codex commonly uses `apply_patch`, whose
+# actual targets are its `*** Add/Update/Delete File:` headers. Inspect those targets,
+# not arbitrary patch body text, so editing Conductor source or docs that merely
+# discuss the archive does not self-block.
 #
-# Fires on EVERY codex tool call, so it must be a fast no-op outside an active merge — the
-# `.merge-lock` early-exit guarantees that. Golden rule (inherited from the claude hooks): always
-# exit 0 on any internal error; only ever emit a deny when the gate clearly applies.
+# Fires on every Codex tool call, so it remains a fast no-op for unrelated tools.
+# Golden rule (inherited from the Claude hooks): always exit 0 on internal errors.
 #
 # INSTALL: registered under PreToolUse in $CODEX_HOME/hooks.json (see README.md). codex only runs a
 # hook whose entry is trusted in config.toml [hooks.state], or when the session was started with
@@ -30,21 +27,40 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 [ -n "$CD_DIR" ] || exit 0
 
-# Only gate inside an active merge: a lock is set and the approval sentinel is not yet written.
-[ -f "$CD_DIR/.merge-lock" ] || exit 0
-mb="$(cat "$CD_DIR/.merge-lock" 2>/dev/null | tr -d '[:space:]')"
-[ -n "$mb" ] || exit 0
-[ -f "$CD_DIR/branches/$mb/report.approved" ] && exit 0   # verified → allow the snapshot edit
+archive_root="$(realpath -m "$CD_DIR/snapshots/merges")/"
+is_archive_target() {
+  local target="$1" absolute
+  [ -n "$target" ] || return 1
+  case "$target" in
+    /*) absolute="$(realpath -m "$target" 2>/dev/null || true)" ;;
+    *) absolute="$(realpath -m "${CD_CWD:-$PWD}/$target" 2>/dev/null || true)" ;;
+  esac
+  case "$absolute" in "$archive_root"*) return 0 ;; esac
+  return 1
+}
 
-# Does this tool call touch the master snapshot? Match the serialized tool_input (+ tool name).
-inp="$(printf '%s' "$CD_HOOK_INPUT" | jq -c '.tool_input // ""' 2>/dev/null || echo '')"
-case "$inp $CD_TOOL" in
-  *master-snapshot.md*)
-    reason="Merge gate: no approved completion-report for $mb yet. As a codex master you must self-enforce verify→sentinel→edit — adversarially verify the report against the brief (spawn_agent a codex sub-agent for an isolated check, or verify inline), and only on APPROVE run: touch .conductor/branches/$mb/report.approved  — then edit master-snapshot.md."
-    jq -nc --arg r "$reason" \
-      '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' 2>/dev/null \
-      || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Merge gate: verify the report and touch .conductor/branches/%s/report.approved before editing master-snapshot.md."}}' "$mb"
-    exit 0
+deny_archive_write() {
+  local reason
+  reason="Merge archives are immutable and core-owned. Use cd-merge; registry.py finalize-merge verifies approval and creates the archive."
+  jq -nc --arg r "$reason" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' 2>/dev/null \
+    || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Merge archives are immutable and core-owned; use cd-merge."}}'
+  exit 0
+}
+
+case "$CD_TOOL" in
+  apply_patch)
+    patch="$(printf '%s' "$CD_HOOK_INPUT" | jq -r '.tool_input.input // empty' 2>/dev/null || true)"
+    while IFS= read -r target; do
+      is_archive_target "$target" && deny_archive_write
+    done < <(
+      printf '%s\n' "$patch" |
+        sed -n 's/^\*\*\* \(Add\|Update\|Delete\) File: //p'
+    )
+    ;;
+  Edit|Write|MultiEdit)
+    target="$(printf '%s' "$CD_HOOK_INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null || true)"
+    is_archive_target "$target" && deny_archive_write
     ;;
 esac
 exit 0

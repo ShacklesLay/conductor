@@ -33,9 +33,9 @@ jq --arg ss "$DIR/session-start.sh" --arg stop "$DIR/stop-wip-nudge.sh" \
    "$CH/hooks.json" > /tmp/h.json && mv /tmp/h.json "$CH/hooks.json"
 ```
 
-All four hooks are silent no-ops outside their trigger (`SessionStart`/`Stop` do nothing unless
-the session is a conductor branch pane; `PreToolUse` merge-gate does nothing unless a `.merge-lock`
-is set in a `.conductor/` above cwd; `PostToolUse` only reconciles the current branch when its
+All four hooks are silent no-ops outside their trigger (`SessionStart` only resolves a valid
+branch identity; `Stop` only checks branch checkpoint freshness; `PreToolUse` only protects
+actual merge-archive edit targets; `PostToolUse` only reconciles the current branch when its
 completion report exists), so installing them machine-wide is safe.
 
 Then: `/conductor-cc:cd-enter <branch-id> codex` (ChatGPT subscription by default) or
@@ -45,18 +45,17 @@ The backend names are portable: `chatgpt` means the built-in ChatGPT/OpenAI logi
 `api` means a user-configured Codex `model_provider`. The old `aigw` token is accepted as a
 compatibility alias for `api`, but is not part of the conductor contract.
 
-## Merge gate (PreToolUse) — cd-merge on codex
+## Merge lifecycle and immutable archive
 
-The claude side blocks a master from editing `master-snapshot.md` to *complete* a merge before the
-branch's report is verified (`report.approved` sentinel), via a claude PreToolUse guard. codex has
-its own `PreToolUse` event, so `codex/pretooluse-mergegate.sh` ports that enforcement: during an
-active merge (lock set, no sentinel) it **denies** any tool call whose `tool_input` references
-`master-snapshot.md` — including codex's `apply_patch`/shell edits (it text-matches the serialized
-input, since codex has no clean `file_path` like claude's Edit/Write). So a codex master's cd-merge
-is now enforced, not just self-disciplined: verify (spawn a codex sub-agent, or inline) → `touch
-report.approved` → then edit the snapshot. **Trust caveat:** codex silently skips an untrusted hook,
-so the gate only bites for a codex master started with `--dangerously-bypass-hook-trust` (how
-`cd-enter` spawns panes) or one that has trusted the hook in `config.toml`.
+Codex and Claude use the same `registry.py` lifecycle core:
+`begin-merge → isolated verification → finalize-merge` (or `abort-merge`). The finalizer
+independently requires the branch lock and `report.approved`, validates the canonical merge-record
+and completion-report digest, creates `snapshots/merges/CD-NNN.md` without overwrite, then commits
+`merged` and clears binding/lock. Editing `master-snapshot.md` has no lifecycle side effect.
+
+`codex/pretooluse-mergegate.sh` is now a narrow archive guard: for `apply_patch` it inspects only
+actual patch target headers, not arbitrary prose, and rejects direct targets under the merge archive.
+The core remains the authority even if a machine-wide hook is untrusted or absent.
 
 ## Three measured gotchas
 
@@ -82,6 +81,15 @@ and keeps no id. Every master→branch mechanism that located panes by title
 Fixed by stamping the `@cd_branch` **tmux pane option** at spawn and matching on that first —
 conductor's own metadata, which no agent CLI touches. Title matching remains as a fallback for
 panes spawned before the change.
+
+**4. Resume changes session ids.** A resumed process can receive a new session id, so its old
+`bindings/<session>.json` no longer resolves. Both SessionStart adapters recover only when the
+current session is otherwise unbound, a real master already exists, and the current tmux pane has
+a valid `@cd_branch` naming a registry branch. They then rebuild the binding and set the branch
+active. This is intentionally bounded: **only panes created by `cd-enter` (or otherwise correctly
+stamped) self-heal**. Manual launches and unlabelled panes remain unbound and require `cd-bind`;
+Conductor never guesses from pane title. `master_candidate` also no longer stamps `CD-MAIN`;
+successful `cd-init` does.
 
 ## Stop hook — wip-nudge (ported)
 

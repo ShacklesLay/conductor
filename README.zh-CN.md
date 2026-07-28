@@ -44,7 +44,7 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 | **分支** | 概念上的「用户可进入 session」 | 真实的 **tmux pane**,起在 master 旁边(`cd-tmux.sh`),每个由 `SessionStart` hook 注入其 brief。 |
 | **引擎** | Claude Code adapter *或* Codex skill,各自独立驱动 | **一个 master,混合引擎。** 单个 master 通过 tmux 同时编排 Claude Code *和* Codex 分支 pane;registry 带 `engine` 字段;两引擎共用一份 branch-context 源。见 [`codex/README.md`](codex/README.md)。 |
 | **命令** | 两套手维护、会漂移的命令 | **单一源。** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) 同时生成 Claude 斜杠命令和 Codex skill。生成物带 `AUTO-GENERATED … DO NOT EDIT` 头。见 [`commands-src/README.md`](commands-src/README.md)。 |
-| **强制** | 协议规则是文字 | live harness hook:`SessionStart` 注入 brief + 跨分支不变量;`PostToolUse` 对齐派生状态和 completion report;`Stop` hook 提醒 checkpoint `wip.md`;`PreToolUse` guard 给 master 设防火墙、给合并设闸。 |
+| **强制** | 协议规则是文字 | live hook + 引擎无关生命周期核心:`SessionStart` 注入并校验分支身份;`PostToolUse` 对齐 completion report;`registry.py` 原子 begin/abort/finalize merge;`PreToolUse` 保护 master records 和不可变归档。 |
 | **文档治理** | 一份 README + 一份 review checklist | 「毕业制」文档体系(`docs/`):单一 source-of-truth 树 + category + 带日期快照 + `docs_tool.py` linter。见 [`docs/README.md`](docs/README.md)。 |
 
 **协议**(干净 master、交互式分支、脏解释、依赖感知 wave、显式合并门)承自上游,依然成立;底下的**机器**被重建了。
@@ -58,7 +58,7 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 | **脏解释**(`[CD-E01][sidecar]`) | 长篇解释、背景补课、「我这里没懂」的问题。 | 放心学习,不污染 master。它可按需跨 session 读取,但不具决策效力、默认不合并。 |
 | **调度**(`[CD-DISPATCH][routing]`,可选) | 「要不要开 session?并行还是串行?下一波做什么?」 | 把 session-planning 元讨论挡在 master 之外。 |
 | **Wave plan** | 哪些分支现在能跑 vs 必须等前置。 | 任务按正确顺序推进,不假装所有分支都能并行。 |
-| **合并门** | 分支只经 completion report、经你确认才回归。 | master 只增长经筛选的知识,不吸收过程噪声。 |
+| **合并门** | 分支只经独立验证的 completion report 和不可变短归档回归。 | active snapshot 保持精简,闭环历史耐久保存但不注入每个 session。 |
 
 ## 仓库结构
 
@@ -78,10 +78,10 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 │   │                                #   session-start.sh、branch-context.sh、*-nudge.sh、guards)
 │   └── skills/conductor-cc/         #   conductor-cc 协议 skill + 参考模板
 ├── codex/                           # Codex 引擎 adapter(跑 codex 驱动的分支 pane)
-│   ├── README.md                    #   安装 + 三个实测坑 + 合并门
+│   ├── README.md                    #   安装 + 实测坑 + merge 生命周期
 │   ├── session-start.sh             #   codex SessionStart hook → 注入分支 context
 │   ├── stop-wip-nudge.sh            #   codex Stop hook → wip checkpoint 提醒
-│   ├── pretooluse-mergegate.sh      #   codex 合并门(与 claude 对齐)
+│   ├── pretooluse-mergegate.sh      #   codex 不可变 merge 归档 guard
 │   └── posttooluse-sync.sh          #   completion report → report_ready
 ├── skills/                          # Codex skills:conductor(协议)+ cd-*(自动生成)
 │   └── cd-*/ , conductor/
@@ -133,7 +133,7 @@ bash scripts/install.sh    # 把 `conductor` + 全部 cd-* skill 装进 $CODEX_H
 
 上面两步是让 agent *驱动* Conductor。这一节不一样:它让**一个 codex 驱动的 pane 作为分支**跑在 master 之下,
 于是一个 master 能同时编排 Claude Code 和 Codex 两种分支。这是一次性的机器级 hook 安装(codex 从 codex home
-读 hook,不从 repo 读)。步骤 + 三个实测坑见 **[`codex/README.md`](codex/README.md)**。装好后:
+读 hook,不从 repo 读)。步骤 + 实测坑见 **[`codex/README.md`](codex/README.md)**。装好后:
 
 ```text
 /conductor-cc:cd-enter <branch-id> codex
@@ -153,9 +153,11 @@ Conductor 遵守几条硬规则(引擎中立 —— 在 harness 允许处由 hoo
 6. 分支不能默认全部并行;Conductor 先做依赖分析和 wave plan。
 7. dispatch session 专门处理 session-planning 争论,只把最终调度决策回传 master。
 8. completion report 只有在用户确认分支完成后才生成。
-9. master session 只有在用户明确批准后才合并。
+9. 每条 Proposed Global Decision 都显式标 `accepted/rejected/deferred/needs_user`;默认由用户确认,
+   只有项目 conventions 明文授权时 master 才可代收低风险决定。
 10. explainer 分支默认不合并,即使它可以按需读取所有 session 的相关上下文。
-11. 分支里的全局决策必须回 master session 确认后才生效。
+11. `master-snapshot.md` 只保留活态约束与未决项;闭环 merge record 按 branch id 不可变归档到
+    `.conductor/snapshots/merges/`。
 
 ## Session 命名
 

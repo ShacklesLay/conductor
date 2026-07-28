@@ -47,9 +47,6 @@ if [ -z "${CD_BRANCH:-}" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
   exit 0
 fi
 
-# No branch requested -> ordinary codex session, stay completely silent.
-[ -n "${CD_BRANCH:-}" ] || exit 0
-
 # Locate .conductor by walking up from the session cwd.
 CD_DIR=""
 d="${cwd:-$PWD}"
@@ -58,22 +55,30 @@ while [ -n "$d" ] && [ "$d" != "/" ]; do
   d="$(dirname "$d")"
 done
 [ -n "$CD_DIR" ] || exit 0
-[ -f "$CD_DIR/branches/$CD_BRANCH/brief.md" ] || exit 0
+
+# Reuse an existing binding or, after a resume changes session_id, recover from
+# cd-enter's stable tmux pane anchor. The shared resolver deliberately refuses
+# pane recovery while this session could still be master_candidate.
+branch_id="$(
+  bash "$SCRIPT_DIR/../claude-code/scripts/session-branch-id.sh" \
+    "$CD_DIR" "${CD_BRANCH:-}" "$sid" 2>/dev/null || true
+)"
+[ -n "$branch_id" ] || exit 0
 
 # Auto-bind, mirroring scripts/session-start.sh. Best-effort: a failed bind still injects
 # context below, so the branch is usable even if the registry write loses a race.
 if [ -n "$sid" ]; then
   mkdir -p "$CD_DIR/bindings" 2>/dev/null
-  printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$sid" "$CD_BRANCH" \
+  printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$sid" "$branch_id" \
     > "$CD_DIR/bindings/$sid.json" 2>/dev/null || true
   tmp="$(mktemp)" \
-    && jq --arg b "$CD_BRANCH" --arg s "$sid" \
+    && jq --arg b "$branch_id" --arg s "$sid" \
          '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)="codex"' \
          "$CD_DIR/registry.json" > "$tmp" 2>/dev/null \
     && mv "$tmp" "$CD_DIR/registry.json" || rm -f "$tmp" 2>/dev/null
 fi
 
-ctx="$(bash "$BRANCH_CONTEXT" "$CD_BRANCH" "$CD_DIR" 2>/dev/null || true)"
+ctx="$(bash "$BRANCH_CONTEXT" "$branch_id" "$CD_DIR" 2>/dev/null || true)"
 [ -n "$ctx" ] || exit 0
 
 # codex mirrors Claude Code's SessionStart output contract (its own source says so).

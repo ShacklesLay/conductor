@@ -18,6 +18,11 @@ Steps:
    - Are the brief's **completion criteria** actually met?
    - Do the **claimed artifacts/files** exist? (You may `ls`/`test -e` to confirm paths.)
    - Are any cross-cutting decisions flagged under **Proposed Global Decisions** (not silently merged)?
+   - Does each proposed global decision include scope, impact, affected consumers, a recommended
+     disposition, and a durable destination?
+   - Does each non-empty **候选不变量** item provide all six gate inputs: named future consumers,
+     stability, global-startup value, high-cost recurrence evidence, novelty check, and an
+     executable one-line rule?
    - Is there **scope creep** beyond the brief?
    - Is the **Suggested Merge Note** present and ≤150 words?
 3. Decide:
@@ -32,6 +37,7 @@ CHECKS:
 - completion criteria met: yes/no (cite)
 - artifacts exist: yes/no (cite)
 - global decisions flagged: yes/no
+- invariant evidence complete: yes/no/N/A
 - scope creep: yes/no
 - merge note present & <=150 words: yes/no
 REASON: <2-4 sentences>

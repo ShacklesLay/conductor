@@ -1,6 +1,6 @@
 interface:
   display_name: Merge Branch Report
-  short_description: Verify + merge a branch report.
-  default_prompt: Use $cd-merge <branch-id> to adversarially verify and merge an approved branch completion-report into the master snapshot.
+  short_description: Verify, archive, and finalize a branch report.
+  default_prompt: Use $cd-merge <branch-id> to verify, adjudicate, immutably archive, and finalize a branch completion-report.
 policy:
   allow_implicit_invocation: false

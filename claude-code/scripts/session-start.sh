@@ -28,15 +28,22 @@ if [ "$ROLE" = "unbound" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
   fi
 fi
 
-if [ "$ROLE" = "unbound" ] && [ -n "${CD_BRANCH:-}" ] && [ -f "$CD_DIR/branches/$CD_BRANCH/brief.md" ]; then
-  if printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$CD_SID" "$CD_BRANCH" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null; then
+requested_branch=""
+if [ "$ROLE" = "unbound" ]; then
+  requested_branch="$(
+    bash "$SCRIPT_DIR/session-branch-id.sh" "$CD_DIR" "${CD_BRANCH:-}" "$CD_SID" \
+      2>/dev/null || true
+  )"
+fi
+if [ "$ROLE" = "unbound" ] && [ -n "$requested_branch" ]; then
+  if printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$CD_SID" "$requested_branch" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null; then
     # engine="claude": recorded by whichever engine actually attached (the codex hook writes
     # "codex" symmetrically), so cd-status reports what is really running in each pane rather
     # than what cd-enter intended to spawn.
     tmp="$(mktemp)" \
-      && jq --arg b "$CD_BRANCH" --arg s "$CD_SID" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)="claude"' "$CD_REGISTRY" > "$tmp" 2>/dev/null \
+      && jq --arg b "$requested_branch" --arg s "$CD_SID" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)="claude"' "$CD_REGISTRY" > "$tmp" 2>/dev/null \
       && mv "$tmp" "$CD_REGISTRY" || rm -f "$tmp" 2>/dev/null
-    ROLE="branch"; BRANCH_ID="$CD_BRANCH"
+    ROLE="branch"; BRANCH_ID="$requested_branch"
   fi
 fi
 
@@ -46,11 +53,14 @@ read_file() { [ -f "$1" ] && cat "$1" 2>/dev/null || true; }
 
 case "$ROLE" in
   master|master_candidate)
-    # Stamp the master pane with a STABLE id so branches / the explainer sidecar can target it
-    # (find-pane CD-MAIN → cd-notify CD-MAIN). claude overwrites the pane TITLE with its live task
-    # summary, so title-matching drifts off "[CD-MAIN]"; the @cd_branch pane-option does not.
-    # Guarded + best-effort — a tmux hiccup must never block the master session (golden rule).
-    [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && tmux set -p -t "$TMUX_PANE" @cd_branch "CD-MAIN" 2>/dev/null || true
+    # Stamp only an already-bound master. A master_candidate is merely the first
+    # unbound session seen while registry.master.session_id is empty; stamping it
+    # would corrupt a resumed branch pane's durable anchor. cd-init writes CD-MAIN
+    # after it actually adopts the session as master.
+    if [ "$ROLE" = "master" ]; then
+      [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] \
+        && tmux set -p -t "$TMUX_PANE" @cd_branch "CD-MAIN" 2>/dev/null || true
+    fi
     snap="$(read_file "$CD_DIR/master-snapshot.md")"
     today="$(sed -n '/## Today View/,/## Wave Plan/p' "$CD_DIR/branch-map.md" 2>/dev/null || true)"
     ctx="You are the Conductor MASTER session (control room). Hold only goals, constraints, the branch map, confirmed decisions, risks, and approved summaries. Do NOT read raw branch history; branches return through completion reports. Broad/external reads are firewalled here — delegate them to the Explore subagent (codebase) or cd-research (web/papers). The master NEVER implements: when the user raises implementation-scale work here, route it to a branch (/conductor-cc:cd-branch + brief, then the user opens it via /conductor-cc:cd-enter) — do not edit project files, do not run task runners (e.g. trellis / task.py start), and do not drive implementation subagents from this session, even with a confirmed plan in hand.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse guard. Three independent rules, dispatched by role + tool:
 #   A. read-firewall      (master only): block broad/external reads -> force subagent delegation
-#   B. merge-gate         (master only): block master-snapshot edits during a merge w/o approved report
+#   B. archive-write-guard(master only): immutable merge archives are core-owned
 #   C. branch-write-guard (branch/explainer/dispatch): block writes to Conductor master records
 #   D. master-write-guard (master only): block project-file writes + task runners -> force branch routing
 # Emits a JSON permissionDecision (allow|deny|ask). Silent exit 0 == allow / not-applicable.
@@ -61,20 +61,16 @@ if [ "${CD_FIREWALL_OFF:-}" = "1" ] || [ -f "$CD_DIR/.firewall-off" ]; then
   DOWN="ask"
 fi
 
-# RULE B: merge-gate (only when a merge is in flight, marked by .merge-lock)
-if [ "$rel_in_conductor" = "master-snapshot.md" ]; then
+# RULE B: merge archives are immutable and may only be created by registry.py finalize-merge.
+case "$rel_in_conductor" in
+  snapshots/merges/*)
   case "$CD_TOOL" in
     Edit|Write|MultiEdit)
-      if [ -f "$CD_DIR/.merge-lock" ]; then
-        mb="$(cat "$CD_DIR/.merge-lock" 2>/dev/null | tr -d '[:space:]')"
-        if [ -n "$mb" ] && [ ! -f "$CD_DIR/branches/$mb/report.approved" ]; then
-          cd_decide deny "Merge gate: no approved completion-report for $mb. Run /conductor-cc:cd-merge (it runs cd-merge-verify, which writes the approval) instead of editing the snapshot directly."
-        fi
-      fi
+      cd_decide deny "Merge archives are immutable and core-owned. Use /conductor-cc:cd-merge; registry.py finalize-merge verifies approval and creates the archive."
       ;;
   esac
-  exit 0   # master editing its own snapshot outside a merge is fine
-fi
+  ;;
+esac
 
 # RULE D: master-write-guard — the master is a control room, not an implementer.
 # Writes belong in .conductor/ (briefs, snapshot, registry); project files change

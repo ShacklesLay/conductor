@@ -1,3 +1,5 @@
+> **REFERENCE** · status: **active SoT** · origin: Conductor repository
+
 # Conductor 设计说明
 
 `conductor` 是一个 context isolation + branch registry 系统。它在复杂工作流里保持主 session 干净,
@@ -46,8 +48,10 @@
 │   ├── wip.md                # 易失控制态快照(当前步/假设/下一步)
 │   ├── ledger.md             # append-only 证据(测得的结果/决策/死路,永不删)
 │   ├── completion-report.md  # 用户确认完成后才生成
+│   ├── merge-record.md       # master 裁决后的短记录(归档源)
 │   └── reviews/              # mid-task 审阅产物(收口时蒸馏毕业进项目 docs/)
-└── snapshots/            # 关键事件后的短快照历史
+└── snapshots/
+    └── merges/CD-NNN.md      # 按 branch id 定址、逐字节不可变的 merge 归档
 ```
 
 `registry.json` 顶层 key:`schema_version` / `project` / `master` / `waves` / `branches` / `snapshots`。
@@ -56,9 +60,10 @@
 - `branches`:`{ "CD-001": {title, type, role, status, execution_wave, depends_on, unblocks, stale, …} }`。
 - `waves`:`[{wave, branches, prerequisites, gate}]`。
 
-模型(agent)按命令指令**写 registry.json 内容**(加分支、改状态);`registry.py` 负责两件事:
-`render-branch-map`(从 registry.json 重渲 `branch-map.md`)和 `validate`(status 合法性 + JSON 形状校验)。
-斜杠命令不依赖 `registry.py`,只有 hook 依赖它(hook 有 `${CLAUDE_PLUGIN_ROOT}`)。
+模型(agent)按命令指令写普通规划状态；生命周期边界由 `registry.py` 的原子操作负责：
+`mark-report-ready`、`begin-merge`、`abort-merge`、`finalize-merge`。同一核心还负责
+`render-branch-map` 和 `validate`。Claude/Codex 的命令与 hook 都调用这份引擎无关核心，不能靠编辑某个
+Markdown 文件的副作用翻状态。
 
 **Trellis 边界。** 本 fork 不用 Trellis 做持久层。Trellis / `task.py` 被视为**执行工作**的外部 task-runner,
 `pretooluse-guard.sh` 会拒绝它们在 master session 里运行,并提示把活路由到分支。因此上游的
@@ -74,8 +79,8 @@
 | `blocked` | 等待主干决策、用户输入、外部输入或其他分支 | unblock / cancel |
 | `completion_suggested` | 分支认为可以完成,等待用户确认 | confirm / continue |
 | `report_ready` | 用户确认完成,completion report 已生成 | request merge / archive |
-| `merge_pending` | 主 session 等待用户决定是否并入 | merge / reject / defer |
-| `merged` | 主 session 已写入批准后的压缩记录 | archive |
+| `merge_pending` | merge lock 已原子取得，等待独立验证/裁决/归档 | finalize / abort |
+| `merged` | 不可变短记录已归档，binding 与 lock 已清理 | archive |
 | `rejected` | 用户选择不并入 | archive |
 | `archived` | 不再活跃展示 | reopen |
 
@@ -130,8 +135,13 @@ Conductor 不应默认所有子分支都能并行。创建 thread 前,必须先�
   和 Codex skill,两引擎不会漂移。改命令的 SOP 见 [`../commands-src/README.md`](../commands-src/README.md)。
 - context 投递**单一源**:两引擎的 SessionStart hook 都调用同一份 `claude-code/scripts/branch-context.sh`;
   Codex 侧只用 codex 的 SessionStart 信封包一层。
+- `cd-enter` 会在 tmux pane 写稳定 `@cd_branch`。resume 导致 session id 改变且新 binding 缺失时，
+  SessionStart 仅在“已有 master + 当前 pane 锚点对应真实 registry branch”时自愈 binding/status。
+  该机制**只覆盖 cd-enter 创建且锚点仍可信的 pane**；手动启动、无标 pane 不猜身份，仍需 `cd-bind`。
+  `master_candidate` 不写 `CD-MAIN`，只有真实 master 或成功 `cd-init` 才写，避免污染未知 pane。
 - `registry.json` 的分支带 `engine` 字段;`cd-enter <branch-id> codex` 起 codex pane。
-- Codex 适配的三个实测坑(hook trust 静默失败 / 双 codex home / pane title 被覆盖)+ 合并门 + Stop nudge,
+- Codex 适配的四个实测坑(hook trust 静默失败 / 双 codex home / pane title 被覆盖 / resume session-id 漂移)
+  + merge 生命周期 + Stop nudge,
   详 [`../codex/README.md`](../codex/README.md)。
 
 ## Hook 与 plugin-cache(关键坑)
@@ -140,8 +150,10 @@ Conductor 不应默认所有子分支都能并行。创建 thread 前,必须先�
 
 - `SessionStart` → 注入 branch brief + 跨分支 `INVARIANTS.md`(分支侧)或 master charter(master 侧)。
 - `Stop` → `wip-nudge`:当未 checkpoint 的 transcript 尾部动作过多时,提醒趁 cache 热落盘 `wip.md`。
-- `PreToolUse` → master 防火墙(挡宽泛/外部读、挡 `trellis`/`task.py`)+ 合并门(merge-lock 未解、report
-  未 approve 时拒绝改 master-snapshot)。
+- `PreToolUse` → master 防火墙(挡宽泛/外部读、挡 `trellis`/`task.py`)+ 禁止用普通编辑工具直写
+  `snapshots/merges/`；真正的验证顺序与不可变写入由 `registry.py finalize-merge` fail-closed 强制。
+- `PostToolUse` → completion report 只触发 `active|completion_suggested → report_ready`；编辑
+  `master-snapshot.md` **没有** merge 状态副作用。
 
 > ⚠ **命令 live、hook 不 live。** Claude Code 从 marketplace 源 live-render 命令 `.md`(改源即生效),但
 > **hook 经 `${CLAUDE_PLUGIN_ROOT}` 从 install cache 加载**(`<config>/plugins/cache/…/conductor-cc/<ver>/`,
@@ -152,11 +164,33 @@ Conductor 不应默认所有子分支都能并行。创建 thread 前,必须先�
 
 ## Snapshot / Staleness
 
-主 session 应在关键事件后生成短快照:创建分支、完成分支、合并分支、归档分支、确认全局决策。每个 branch brief
-记录 `based_on_snapshot_id` 和 `brief_version`。如果主干目标、验收标准或关键约束变化,active 分支的
+`master-snapshot.md` 只保留活分支、当前约束，以及会影响当前工作的未决项；完成记录与已确认决定不因 merge
+自动追加。主 session 在这些**活态本身变化**时更新短快照。每个 branch brief 记录
+`based_on_snapshot_id` 和 `brief_version`。如果主干目标、验收标准或关键约束变化,active 分支的
 `stale` 标记应置位(`branch-map.md` 的 Today View 会显示 `[STALE]`),并询问用户是否刷新 brief。
 
 ## 全局决策
 
 分支里产生的、影响其他分支/架构/scope/命名/目标的决策,必须在 completion report 里记为 **Proposed Global
-Decision**;主 session 确认前不具约束力。
+Decision**。merge 时每条显式标 `accepted / rejected / deferred / needs_user` 与持久层；通用默认是
+`needs_user`，只有项目 conventions 明文授权时 master 才可代收低风险决定。任务专属或仅有历史价值的已确认
+决定留在 merge archive；真正活跃的 `deferred/needs_user` 才临时进 snapshot。
+
+## Merge 信息生命周期与不变量准入
+
+`cd-merge` 的固定顺序是：
+
+1. `begin-merge` 原子取得全局 lock，并作 `report_ready → merge_pending`；
+2. 隔离 verifier APPROVE，产生 `report.approved`；
+3. 显式处置 PGD 与候选不变量，生成 canonical `merge-record.md`；
+4. `finalize-merge` 校验 canonical 路径、approval、completion-report SHA-256，先以
+   `O_EXCL` 创建 `snapshots/merges/CD-NNN.md`，再写 registry，最后清 binding 与 lock。
+
+归档失败不能标 merged；registry 写失败保留 lock 且可重试；同一路径重复 finalize 只接受逐字节相同内容。
+`abort-merge` 把被拒/取消的尝试恢复为 `report_ready`，不会删除别人的 lock。
+
+候选不变量必须同时证明：至少两个未来消费者、稳定、必须全局启动注入、高代价复发证据、对
+AGENTS/CLAUDE/现有 invariants/skill 描述/docs 的语义去重、以及 scope+trigger+action+cost 的可执行单行。
+任一缺失就路由到 archive/doc/runbook/skill，而不是注入常驻上下文。`INVARIANTS.md` 的硬上限是
+40 条 active entry 且全文 10,000 Unicode code point；满额时只能在同一次 merge 内
+dedupe/replace/graduate/retire 后再收，不能先超额。

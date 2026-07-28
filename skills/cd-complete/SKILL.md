@@ -16,7 +16,7 @@ if [ -z "$B" ]; then echo "CD_BRANCH unset — use the branch id from your sessi
 
 Only proceed if the **user has confirmed** this branch is complete (a branch may suggest completion, but only the user confirms it).
 
-Write `.conductor/branches/<branch-id>/completion-report.md` (your own branch dir — allowed) using this structure. Keep the Suggested Merge Note ≤150 words — it is the only text intended for the master context:
+Write `.conductor/branches/<branch-id>/completion-report.md` (your own branch dir — allowed) using this structure. Keep the Suggested Merge Note ≤150 words; it becomes the merge archive's short summary, not an automatic addition to the active master snapshot:
 
 ```markdown
 # Completion Report: <branch-id> — <title>
@@ -31,7 +31,14 @@ Write `.conductor/branches/<branch-id>/completion-report.md` (your own branch di
 - ...
 
 ## Proposed Global Decisions
-- Decision / Scope affected / Why it matters / Branches affected / Recommended master action
+<!-- One item per decision. "None" is valid. Do not silently treat a branch-local
+     decision as globally binding. -->
+- Decision:
+  - Scope affected:
+  - Why it matters:
+  - Branches likely affected:
+  - Recommended disposition: accepted / rejected / deferred / needs_user
+  - Recommended durable destination: merge archive / INVARIANTS / existing doc or runbook / existing skill / follow-up branch
 
 ## Validation / Checks
 - what you ran/verified
@@ -47,13 +54,19 @@ Write `.conductor/branches/<branch-id>/completion-report.md` (your own branch di
 - ...
 
 ## 候选不变量
-<!-- 跨分支稳定经验候选，供 master 在 cd-merge 时按「候选不变量晋升 SOP」逐条 gate + 四选一。
-     优先填：本分支「被用户纠正过」且「非本任务专属」的点（这类最可能跨分支复用）。
-     一行一条，附 [scope] + 代价 + 你认为的 origin（结论达成日/本分支）。无则写「无」。 -->
-- 无
+<!-- 跨分支稳定经验候选。每条必须回答六项证据；缺一项就只能归档或路由到
+     非常驻层，不能进入 INVARIANTS。无候选时删除下列字段，只写「- 无」。 -->
+- Rule (one executable line: scope + trigger + action + cost):
+- Named future consumers (at least two branches/task classes):
+- Stability evidence:
+- Why it must be injected at global session start:
+- High-cost recurrence evidence / counterfactual:
+- Novelty check (AGENTS/CLAUDE, current INVARIANTS, skill descriptions, docs/runbooks):
+- Recommended route:
+- If INVARIANTS is at capacity, replace/dedupe/graduate/retire:
 
 ## Suggested Merge Note
-<=150 words. The compressed, master-ready summary.
+<=150 words. The compressed summary for the immutable merge archive.
 ```
 
 After writing, run the STATE-reconcile nag to confirm the `## STATE reconcile` section is actually answered (nag-only, never blocks; skips silently if the project has no `docs_tool.py`):

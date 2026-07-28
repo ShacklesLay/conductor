@@ -9,10 +9,18 @@ Subcommands:
   validate <conductor_dir>            Exit non-zero if registry.json is malformed.
   mark-report-ready <dir> <branch>    Safely transition the current branch after
                                       its completion report exists.
+  begin-merge <dir> <branch>          Atomically lock a report-ready branch and
+                                      transition it to merge_pending.
+  abort-merge <dir> <branch>          Release its merge lock and return it to
+                                      report_ready.
+  finalize-merge <dir> <branch> <record>
+                                      Immutably archive a verified merge record,
+                                      mark the branch merged, and clear bindings.
 
 The model authors registry.json content (add branches, set states) per command
 instructions; this script keeps the human-readable view in sync and validates shape.
 """
+import hashlib
 import json
 import os
 import re
@@ -25,6 +33,12 @@ STATES = {
 }
 REPORT_COMPLETABLE_STATES = {"active", "completion_suggested"}
 BRANCH_ID_RE = re.compile(r"CD-[A-Za-z0-9][A-Za-z0-9_-]*\Z")
+MERGE_RECORD_SECTIONS = (
+    "## Summary",
+    "## Proposed Global Decisions",
+    "## Candidate invariant dispositions",
+    "## Snapshot delta",
+)
 
 
 def load(conductor_dir):
@@ -181,6 +195,295 @@ def write_atomic(path, value):
         raise
 
 
+def registry_branch(conductor_dir, target_branch):
+    """Load and validate the registry entry used by lifecycle mutations."""
+    registry_path = os.path.join(conductor_dir, "registry.json")
+    try:
+        reg = load(conductor_dir)
+    except (OSError, ValueError) as e:
+        raise RuntimeError(f"registry.json unreadable: {e}") from e
+    if not isinstance(reg, dict) or not isinstance(reg.get("branches"), dict):
+        raise RuntimeError("registry.json has no branches object")
+    branch = reg["branches"].get(target_branch)
+    if not isinstance(branch, dict):
+        raise RuntimeError(f"branch not found in registry: {target_branch}")
+    return registry_path, reg, branch
+
+
+def merge_paths(conductor_dir, target_branch):
+    branch_dir = os.path.join(conductor_dir, "branches", target_branch)
+    return {
+        "lock": os.path.join(conductor_dir, ".merge-lock"),
+        "report": os.path.join(branch_dir, "completion-report.md"),
+        "approved": os.path.join(branch_dir, "report.approved"),
+        "record": os.path.join(branch_dir, "merge-record.md"),
+        "archive": os.path.join(
+            conductor_dir, "snapshots", "merges", f"{target_branch}.md"
+        ),
+    }
+
+
+def lock_owner(lock_path):
+    try:
+        with open(lock_path, "r") as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return ""
+
+
+def acquire_merge_lock(lock_path, target_branch):
+    """Create the global merge lock without clobbering a competing merge."""
+    try:
+        fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        owner = lock_owner(lock_path)
+        if owner == target_branch:
+            return False
+        raise RuntimeError(
+            f"merge lock is already held by {owner or 'an unknown branch'}"
+        )
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(target_branch)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        try:
+            os.unlink(lock_path)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def begin_merge(conductor_dir, target_branch):
+    """Acquire the merge lock and explicitly enter merge_pending."""
+    if not BRANCH_ID_RE.fullmatch(target_branch):
+        print(f"invalid branch id: {target_branch!r}", file=sys.stderr)
+        return 1
+    paths = merge_paths(conductor_dir, target_branch)
+    fresh_lock = False
+    try:
+        registry_path, reg, branch = registry_branch(conductor_dir, target_branch)
+        if not os.path.isfile(paths["report"]):
+            raise RuntimeError(f"completion report missing: {paths['report']}")
+        status = branch.get("status")
+        if status not in {"report_ready", "merge_pending"}:
+            raise RuntimeError(
+                f"cannot begin merge for {target_branch} from state {status!r}"
+            )
+
+        fresh_lock = acquire_merge_lock(paths["lock"], target_branch)
+        if fresh_lock:
+            # A sentinel approves one verification attempt, not every future retry.
+            try:
+                os.unlink(paths["approved"])
+            except FileNotFoundError:
+                pass
+
+        if status == "report_ready":
+            branch["status"] = "merge_pending"
+            write_atomic(registry_path, reg)
+    except (OSError, RuntimeError) as e:
+        if fresh_lock:
+            try:
+                if lock_owner(paths["lock"]) == target_branch:
+                    os.unlink(paths["lock"])
+            except OSError:
+                pass
+        print(f"could not begin merge: {e}", file=sys.stderr)
+        return 1
+
+    render_branch_map(conductor_dir)
+    print(f"{target_branch}: merge_pending")
+    return 0
+
+
+def abort_merge(conductor_dir, target_branch):
+    """Return a rejected or cancelled merge attempt to report_ready."""
+    if not BRANCH_ID_RE.fullmatch(target_branch):
+        print(f"invalid branch id: {target_branch!r}", file=sys.stderr)
+        return 1
+    paths = merge_paths(conductor_dir, target_branch)
+    try:
+        registry_path, reg, branch = registry_branch(conductor_dir, target_branch)
+        owner = lock_owner(paths["lock"])
+        if owner and owner != target_branch:
+            raise RuntimeError(f"merge lock belongs to {owner}, not {target_branch}")
+        status = branch.get("status")
+        if status not in {"report_ready", "merge_pending"}:
+            raise RuntimeError(
+                f"cannot abort merge for {target_branch} from state {status!r}"
+            )
+        if status == "merge_pending":
+            branch["status"] = "report_ready"
+            write_atomic(registry_path, reg)
+
+        try:
+            os.unlink(paths["approved"])
+        except FileNotFoundError:
+            pass
+        if owner == target_branch:
+            os.unlink(paths["lock"])
+    except (OSError, RuntimeError) as e:
+        print(f"could not abort merge: {e}", file=sys.stderr)
+        return 1
+
+    render_branch_map(conductor_dir)
+    print(f"{target_branch}: report_ready")
+    return 0
+
+
+def create_immutable(path, content):
+    """Create an immutable-by-contract archive, allowing identical replay."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        with open(path, "rb") as f:
+            if f.read() != content:
+                raise RuntimeError(f"immutable archive differs: {path}")
+        return False
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def validate_merge_record(paths, target_branch):
+    if os.path.islink(paths["record"]):
+        raise RuntimeError(f"merge record may not be a symlink: {paths['record']}")
+    try:
+        with open(paths["record"], "rb") as f:
+            content = f.read()
+        with open(paths["report"], "rb") as f:
+            report = f.read()
+    except OSError as e:
+        raise RuntimeError(f"merge input unreadable: {e}") from e
+    if len(content) > 128 * 1024:
+        raise RuntimeError("merge record exceeds 128 KiB")
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise RuntimeError(f"merge record is not UTF-8: {e}") from e
+    required = [
+        f"# Merge Record: {target_branch}",
+        (
+            f"- completion_report: .conductor/branches/{target_branch}/"
+            "completion-report.md"
+        ),
+        f"- completion_report_sha256: {hashlib.sha256(report).hexdigest()}",
+        "- verifier: APPROVE",
+        *MERGE_RECORD_SECTIONS,
+    ]
+    missing = [marker for marker in required if marker not in text]
+    if missing:
+        raise RuntimeError(
+            "merge record missing required marker(s): " + ", ".join(missing)
+        )
+    return content
+
+
+def binding_paths_for(conductor_dir, branch, target_branch):
+    """Find every valid session binding for a branch, including stale resume ids."""
+    session_id = str(branch.get("bound_session_id") or "").strip()
+    if session_id and os.path.basename(session_id) != session_id:
+        raise RuntimeError(f"invalid bound session id for {target_branch}")
+
+    bindings_dir = os.path.join(conductor_dir, "bindings")
+    try:
+        names = os.listdir(bindings_dir)
+    except FileNotFoundError:
+        names = []
+    matches = []
+    current_path = (
+        os.path.join(bindings_dir, f"{session_id}.json") if session_id else ""
+    )
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(bindings_dir, name)
+        try:
+            with open(path, "r") as f:
+                binding = json.load(f)
+        except (OSError, ValueError) as e:
+            if path == current_path:
+                raise RuntimeError(f"bound session record unreadable: {e}") from e
+            continue
+        if (
+            isinstance(binding, dict)
+            and binding.get("role") == "branch"
+            and binding.get("branch_id") == target_branch
+        ):
+            matches.append(path)
+        elif path == current_path:
+            raise RuntimeError(
+                f"bound session record does not belong to {target_branch}"
+            )
+    return matches
+
+
+def finalize_merge(conductor_dir, target_branch, record_path):
+    """Archive first, then commit merged state; cleanup is resumable."""
+    if not BRANCH_ID_RE.fullmatch(target_branch):
+        print(f"invalid branch id: {target_branch!r}", file=sys.stderr)
+        return 1
+    paths = merge_paths(conductor_dir, target_branch)
+    if os.path.realpath(record_path) != os.path.realpath(paths["record"]):
+        print(
+            f"refusing non-canonical merge record: expected {paths['record']}",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        registry_path, reg, branch = registry_branch(conductor_dir, target_branch)
+        status = branch.get("status")
+        if status not in {"merge_pending", "merged"}:
+            raise RuntimeError(
+                f"cannot finalize merge for {target_branch} from state {status!r}"
+            )
+
+        owner = lock_owner(paths["lock"])
+        if owner and owner != target_branch:
+            raise RuntimeError(f"merge lock belongs to {owner}, not {target_branch}")
+        if status == "merge_pending":
+            if owner != target_branch:
+                raise RuntimeError(f"merge lock missing for {target_branch}")
+            if not os.path.isfile(paths["approved"]):
+                raise RuntimeError(f"approval sentinel missing: {paths['approved']}")
+
+        record = validate_merge_record(paths, target_branch)
+        binding_paths = binding_paths_for(conductor_dir, branch, target_branch)
+        create_immutable(paths["archive"], record)
+
+        if status != "merged":
+            branch["status"] = "merged"
+            write_atomic(registry_path, reg)
+
+        for binding_path in binding_paths:
+            os.unlink(binding_path)
+        if branch.get("bound_session_id") is not None:
+            branch["bound_session_id"] = None
+            write_atomic(registry_path, reg)
+        if owner == target_branch:
+            os.unlink(paths["lock"])
+    except (OSError, RuntimeError) as e:
+        print(f"could not finalize merge: {e}", file=sys.stderr)
+        return 1
+
+    render_branch_map(conductor_dir)
+    print(f"{target_branch}: merged; archive={paths['archive']}")
+    return 0
+
+
 def mark_report_ready(conductor_dir, target_branch):
     """Apply the single allowed completion-report transition.
 
@@ -282,6 +585,25 @@ def main(argv):
             print("usage: registry.py mark-report-ready <conductor_dir> <branch_id>", file=sys.stderr)
             return 2
         return mark_report_ready(conductor_dir, argv[3])
+    if cmd == "begin-merge":
+        if len(argv) != 4:
+            print("usage: registry.py begin-merge <conductor_dir> <branch_id>", file=sys.stderr)
+            return 2
+        return begin_merge(conductor_dir, argv[3])
+    if cmd == "abort-merge":
+        if len(argv) != 4:
+            print("usage: registry.py abort-merge <conductor_dir> <branch_id>", file=sys.stderr)
+            return 2
+        return abort_merge(conductor_dir, argv[3])
+    if cmd == "finalize-merge":
+        if len(argv) != 5:
+            print(
+                "usage: registry.py finalize-merge <conductor_dir> "
+                "<branch_id> <merge-record>",
+                file=sys.stderr,
+            )
+            return 2
+        return finalize_merge(conductor_dir, argv[3], argv[4])
     print(f"unknown subcommand: {cmd}", file=sys.stderr)
     return 2
 

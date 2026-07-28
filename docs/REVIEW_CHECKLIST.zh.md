@@ -1,3 +1,5 @@
+> **REFERENCE** · status: **active SoT** · origin: Conductor repository
+
 # 审核清单
 
 发布到 GitHub 前，建议重点审核这些点。
