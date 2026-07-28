@@ -481,6 +481,24 @@ def finalize_merge(conductor_dir, target_branch, record_path):
 
     render_branch_map(conductor_dir)
     print(f"{target_branch}: merged; archive={paths['archive']}")
+
+    # Ledger check on the way out. This merge already committed and archived, so a bad status
+    # elsewhere must NOT fail the call — a non-zero here would invite a retry of a finished
+    # merge. Warn instead. WHY it runs here at all: `validate` only ever ran when someone
+    # thought to type it, and five branches consequently sat on a status the validator never
+    # accepted for eight days (2026-07-20 -> 07-28) before anyone noticed. Merge is the one
+    # step every branch passes through, so it is where the check earns its keep.
+    try:
+        errs = status_errors(load(conductor_dir))
+    except (OSError, ValueError) as e:
+        errs = [f"registry.json unreadable after merge: {e}"]
+    if errs:
+        print(
+            "warning: registry validate failed after merge (merge itself is complete; "
+            "the ledger has a separate problem to fix):",
+            file=sys.stderr,
+        )
+        print("\n".join(errs), file=sys.stderr)
     return 0
 
 
@@ -550,6 +568,16 @@ def mark_report_ready(conductor_dir, target_branch):
     return 0
 
 
+def status_errors(reg):
+    """Branch entries whose status is outside STATES. Shared by validate and finalize_merge."""
+    errs = []
+    for bid, b in (reg.get("branches", {}) or {}).items():
+        st = (b or {}).get("status")
+        if st not in STATES:
+            errs.append(f"{bid}: invalid status {st!r}")
+    return errs
+
+
 def validate(conductor_dir):
     try:
         reg = load(conductor_dir)
@@ -559,11 +587,7 @@ def validate(conductor_dir):
     except ValueError as e:
         print(f"registry.json is not valid JSON: {e}", file=sys.stderr)
         return 1
-    errs = []
-    for bid, b in (reg.get("branches", {}) or {}).items():
-        st = (b or {}).get("status")
-        if st not in STATES:
-            errs.append(f"{bid}: invalid status {st!r}")
+    errs = status_errors(reg)
     if errs:
         print("\n".join(errs), file=sys.stderr)
         return 1

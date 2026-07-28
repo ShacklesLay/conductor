@@ -320,4 +320,28 @@ printf '%s' "$denied" | jq -e \
   '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null \
   || fail "Codex archive target was not denied"
 
+# Post-merge ledger check: finalize warns about a bad status on ANOTHER branch without
+# failing the merge it just committed. Regression guard for a validator that only ever ran
+# when a human remembered to type it (five branches held an invalid status for eight days).
+ledger="$(make_project ledger CD-LEDGER:report_ready: CD-ROT:retired:)"
+touch "$ledger/.conductor/branches/CD-LEDGER/report.approved"
+python3 "$REGISTRY" begin-merge "$ledger/.conductor" CD-LEDGER >/dev/null
+touch "$ledger/.conductor/branches/CD-LEDGER/report.approved"
+write_record "$ledger" CD-LEDGER
+ledger_err="$("$(command -v python3)" "$REGISTRY" finalize-merge "$ledger/.conductor" CD-LEDGER \
+  "$ledger/.conductor/branches/CD-LEDGER/merge-record.md" 2>&1 >/dev/null)" \
+  || fail "post-merge ledger warning must not fail a completed merge"
+[[ "$(status_of "$ledger" CD-LEDGER)" == "merged" ]] || fail "ledger-warning case did not merge"
+grep -q "CD-ROT: invalid status" <<<"$ledger_err" \
+  || fail "finalize did not warn about the invalid sibling status"
+# ...and it stays quiet when the ledger is clean.
+clean="$(make_project clean CD-CLEAN:report_ready:)"
+touch "$clean/.conductor/branches/CD-CLEAN/report.approved"
+python3 "$REGISTRY" begin-merge "$clean/.conductor" CD-CLEAN >/dev/null
+touch "$clean/.conductor/branches/CD-CLEAN/report.approved"
+write_record "$clean" CD-CLEAN
+clean_err="$(python3 "$REGISTRY" finalize-merge "$clean/.conductor" CD-CLEAN \
+  "$clean/.conductor/branches/CD-CLEAN/merge-record.md" 2>&1 >/dev/null)"
+[[ -z "$clean_err" ]] || fail "clean ledger still produced merge warnings: $clean_err"
+
 printf 'PASS: explicit merge lifecycle, immutable archive, and bounded resume self-heal\n'
