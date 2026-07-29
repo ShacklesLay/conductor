@@ -41,5 +41,4 @@ Do this:
    If you make/imply a decision affecting other branches, scope, naming, or goals, record it
    under "Proposed Global Decisions" in the completion report; it is not binding until the master confirms it.
    ```
-   If the branch re-runs a workflow an earlier branch already hardened, point the brief at the **skill-maintained** copy of those scripts — never at the old branch's execution copy under `.conductor/branches/<old>/`. Execution copies go stale and routinely carry hardcoded credentials; only the skill copy is maintained.
 5. Do NOT open a session. Tell the user: review the card, then `/conductor-cc:cd-enter CD-NNN` to start the branch in a new tab.
