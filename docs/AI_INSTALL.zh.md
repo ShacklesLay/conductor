@@ -103,6 +103,17 @@ bash scripts/install.sh
 并给 shell-out 的 skill 建 `scripts` symlink 指回 `$REPO/claude-code/scripts`(零脚本重复)。已存在的安装会备份到
 `$CODEX_HOME/skills-archive/`。装完**开一个新的 Codex session**(skill 在 session 启动时编目)。
 
+### 3.1 ⚠ 改用户级认证 / skill 发现根之前:先建可验证回滚点
+
+`$CODEX_HOME` 下的 `auth.json`、登录态、skill 发现根都是**机器级用户态**——改错一处,所有 codex session
+(包括正在跑的分支 pane)一起失效。所以:
+
+1. **先建可验证的回滚点。**要能 `diff` 回去,不是"我记得原来是什么样"。注意 `scripts/install.sh` 只备份
+   skills 到 `$CODEX_HOME/skills-archive/`,**不备份 auth** —— auth 得自己另存。
+2. **改完用一个真实的新 codex session 实证三件事**:skill 发现得到、认证过得去、落到的是**目标 backend**。
+3. **静态 parse 不算验证过。**`jq` 能把 `hooks.json` / `auth.json` 读通,只证明它是合法 JSON,不证明 codex
+   真按它跑起来了 —— §5 自检里的 `jq -e` 就属于这一档,过了仍须开新 session 实跑一次。
+
 ## 4. Codex 分支 adapter(可选,多引擎分支)
 
 让一个 **codex 驱动的 pane 作为分支**跑在 master 之下,于是一个 master 能混编 Claude Code + Codex 分支。这是

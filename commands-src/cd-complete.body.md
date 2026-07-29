@@ -9,6 +9,8 @@ Write `.conductor/branches/<branch-id>/completion-report.md` (your own branch di
 3–6 sentences on the outcome.
 
 ## Artifacts / Files
+<!-- Every path listed here must have been verified to exist on disk, not inferred
+     from a tool's success output. -->
 - paths produced or changed
 
 ## Decisions Made Locally
@@ -52,6 +54,8 @@ Write `.conductor/branches/<branch-id>/completion-report.md` (your own branch di
 ## Suggested Merge Note
 <=150 words. The compressed summary for the immutable merge archive.
 ```
+
+**Verify every artifact on disk before you claim it.** `ls` each path in `## Artifacts / Files`; never rely on a command's optimistic echo. A `cp` into a root-owned or read-only directory can report success and leave nothing behind, and files can also be swept afterwards — so "the command printed no error" is not evidence the artifact exists. A report listing artifacts that are not on disk is a fabricated deliverable, and `cd-merge-verify` rejects the branch for it.
 
 After writing, run the STATE-reconcile nag to confirm the `## STATE reconcile` section is actually answered (nag-only, never blocks; skips silently if the project has no `docs_tool.py`):
 
