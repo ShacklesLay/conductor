@@ -9,7 +9,7 @@ description: "Reset ONE branch's context — persist its wip, retire its session
 
 ```bash
 B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CODEX_HOME:-$HOME/.codex}/skills/cd-refresh"
-if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: present ($(wc -l < "$D/wip.md") lines)" || echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "pane: ${P%%|*} running '${P##*|}'" || echo "pane: none titled $B"; fi
+if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: present ($(wc -l < "$D/wip.md") lines)" || echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "pane: ${P%%|*} running '${P##*|}'" || echo "pane: none for $B"; fi
 ```
 
 The respawn step below launches a `claude` branch; for a codex branch, swap the spawn command to `codex --dangerously-bypass-hook-trust` (see /conductor-cc:cd-enter for the exact codex spawn form).
@@ -79,7 +79,7 @@ rm -f "$D/.wip-checkpoint" "$D/.wip-nudge-ts" "$D/refresh.ok"
 P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B")"
 pid="${P%%|*}"; cmd="${P##*|}"
 if [ -z "$pid" ]; then
-  echo "no pane titled $B — nothing to retire (will spawn fresh)"
+  echo "no pane for $B — nothing to retire (will spawn fresh)"
 elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; then
   echo "pane $pid ($B) runs '$cmd', not a claude session — leaving it (no kill)"
 else

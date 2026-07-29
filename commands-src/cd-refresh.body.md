@@ -63,7 +63,7 @@ rm -f "$D/.wip-checkpoint" "$D/.wip-nudge-ts" "$D/refresh.ok"
 P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B")"
 pid="${P%%|*}"; cmd="${P##*|}"
 if [ -z "$pid" ]; then
-  echo "no pane titled $B — nothing to retire (will spawn fresh)"
+  echo "no pane for $B — nothing to retire (will spawn fresh)"
 elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; then
   echo "pane $pid ($B) runs '$cmd', not a claude session — leaving it (no kill)"
 else

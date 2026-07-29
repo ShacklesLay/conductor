@@ -48,8 +48,9 @@ Then, in a project: `/conductor-cc:cd-init` to make the current session the mast
 `/conductor-cc:cd-init` · `/conductor-cc:cd-branch "<title>" --role <r> --wave <n>` · `/conductor-cc:cd-enter <id>` → `/conductor-cc:cd-bind <id>`
 (in the new tab) · `/conductor-cc:cd-status [--unlock|--lock]` · `/conductor-cc:cd-complete` (in the branch) ·
 `/conductor-cc:cd-merge <id>` (in the master) · `/conductor-cc:cd-notify <id> "<msg w/ pointer>"` (any session → a LIVE peer:
-one-way, pointer-only — must reference a real commit / on-disk path, hard-fails if the target has no live pane; each send is
-appended to `.conductor/notify-log.jsonl`. Durable facts still go through INVARIANTS / graduated docs, not notify).
+one-way, pointer-preferred — short pointer-less notes pass, long dumps require a real commit / on-disk path, and a missing live
+pane hard-fails. Successful injection attempts are appended to `.conductor/notify-log.jsonl`; final `capture-pane` output is
+the delivery check. Durable facts still go through INVARIANTS / graduated docs, not notify).
 
 ## State (`.conductor/` in the project)
 

@@ -136,7 +136,7 @@ Steps (the completion report is the only branch artifact you may read; never rea
      line=$(bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-merge/scripts/cd-tmux.sh" find-pane "$B")
      pid=${line%%|*}; cmd=${line##*|}
      if [ -z "$pid" ]; then
-       echo "no pane titled $B — nothing to retire"
+       echo "no pane for $B — nothing to retire"
      elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; then
        echo "pane $pid ($B) runs '$cmd', not an agent session — leaving it"
      else

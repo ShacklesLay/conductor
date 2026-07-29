@@ -140,8 +140,8 @@ Conductor 不应默认所有子分支都能并行。创建 thread 前,必须先�
   该机制**只覆盖 cd-enter 创建且锚点仍可信的 pane**；手动启动、无标 pane 不猜身份，仍需 `cd-bind`。
   `master_candidate` 不写 `CD-MAIN`，只有真实 master 或成功 `cd-init` 才写，避免污染未知 pane。
 - `registry.json` 的分支带 `engine` 字段;`cd-enter <branch-id> codex` 起 codex pane。
-- Codex 适配的四个实测坑(hook trust 静默失败 / 双 codex home / pane title 被覆盖 / resume session-id 漂移)
-  + merge 生命周期 + Stop nudge,
+- Codex 适配的五个实测坑(hook trust 静默失败 / 双 codex home / pane title 被覆盖 /
+  长文本注入首个 Enter 被 paste 模式吞掉 / resume session-id 漂移)+ merge 生命周期 + Stop nudge,
   详 [`../codex/README.md`](../codex/README.md)。
 
 ## Hook 与 plugin-cache(关键坑)

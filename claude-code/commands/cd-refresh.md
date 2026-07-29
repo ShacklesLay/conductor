@@ -9,7 +9,7 @@ allowed-tools: ["Read", "Bash"]
 Refresh target: `$ARGUMENTS` — reset its context by reseeding a **fresh** session from `brief.md` + `wip.md`, dropping the accumulated transcript. Run this **from the master**. This resets ONE branch while every other branch keeps running.
 
 State of `$ARGUMENTS` right now (brief exists? pane running? wip age?):
-!`B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"; if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; if [ -f "$D/wip.md" ]; then echo "wip.md: present ($(wc -l < "$D/wip.md") lines, mtime $(date -r "$D/wip.md" '+%H:%M:%S' 2>/dev/null))"; else echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; fi; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "pane: ${P%%|*} running '${P##*|}'"; else echo "pane: none titled $B (not currently open — respawn will use on-disk wip.md as-is)"; fi; fi`
+!`B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"; if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; if [ -f "$D/wip.md" ]; then echo "wip.md: present ($(wc -l < "$D/wip.md") lines, mtime $(date -r "$D/wip.md" '+%H:%M:%S' 2>/dev/null))"; else echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; fi; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "pane: ${P%%|*} running '${P##*|}'"; else echo "pane: none for $B (not currently open — respawn will use on-disk wip.md as-is)"; fi; fi`
 
 A refresh is **persist → retire → respawn fresh**. The branch keeps its `brief.md`, its
 `wip.md`, and its append-only `ledger.md`; everything else (its long transcript) is dropped.
@@ -76,7 +76,7 @@ rm -f "$D/.wip-checkpoint" "$D/.wip-nudge-ts" "$D/refresh.ok"
 P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B")"
 pid="${P%%|*}"; cmd="${P##*|}"
 if [ -z "$pid" ]; then
-  echo "no pane titled $B — nothing to retire (will spawn fresh)"
+  echo "no pane for $B — nothing to retire (will spawn fresh)"
 elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; then
   echo "pane $pid ($B) runs '$cmd', not a claude session — leaving it (no kill)"
 else

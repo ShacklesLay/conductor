@@ -10,7 +10,7 @@ Brief for the branch (this is exactly what the branch session will receive):
 !`A='$ARGUMENTS'; B="${A%% *}"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /conductor-cc:cd-branch first."`
 
 Environment (decides automatic vs manual start; resolves + validates the optional account):
-!`S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-spawn '$ARGUMENTS')"; B="${S%%|*}"; R="${S#*|}"; ENG="${R%%|*}"; R="${R#*|}"; ACCT="${R%%|*}"; PROFILE="${R#*|}"; echo "project-root: $PWD"; echo "branch: $B"; echo "engine: $ENG"; if [ "$ENG" = "codex" ]; then echo "codex-profile: ${PROFILE:-chatgpt}"; if command -v codex >/dev/null 2>&1; then echo "codex: $(codex --version 2>/dev/null) ✓"; else echo "codex: ⚠ NOT on PATH — cannot spawn a codex pane here"; fi; echo "codex-home: ${CODEX_HOME:-（unset — pane would fall back to ~/.codex; see Notes on the dual-home trap）}"; H="${CODEX_HOME:-$HOME/.codex}/hooks.json"; if [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H"; then echo "codex-hooks: SessionStart + PostToolUse present in $H ✓"; elif [ -f "$H" ] && grep -qs SessionStart "$H"; then echo "codex-hooks: ⚠ SessionStart present but PostToolUse missing in $H — cd-complete reports would remain active. Reinstall hooks from codex/README.md."; else echo "codex-hooks: ⚠ no SessionStart hook in $H — the pane would start with NO brief. Install hooks first (one-time): see codex/README.md in the conductor repo."; fi; [ -n "$ACCT" ] && echo "account: ignored for codex (CLAUDE_CONFIG_DIR is Claude-specific)"; else if [ -n "$ACCT" ]; then if [ -d "$ACCT" ] && grep -qs '"conductor-cc@conductor-local"[[:space:]]*:[[:space:]]*true' "$ACCT/settings.json"; then echo "account: $ACCT — conductor-cc enabled ✓ (pane gets SessionStart auto-bind + read-firewall)"; else echo "account: $ACCT — ⚠ conductor-cc NOT confirmed enabled here (dir missing, or plugin not enabled in its settings.json). The pane would spawn WITHOUT auto-bind/read-firewall. Fix the precondition first (see Notes: symlink this dir's plugins+hooks to a shared dir that has conductor-cc, or enable it here), or re-run without the account arg."; fi; else echo "account: (master's own CLAUDE_CONFIG_DIR)"; fi; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already titled '$B' — focus it, don't respawn (its engine and account are fixed at spawn; re-entering does not switch them)"; else echo "tmux: available, no pane titled '$B' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+!`S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-spawn '$ARGUMENTS')"; B="${S%%|*}"; R="${S#*|}"; ENG="${R%%|*}"; R="${R#*|}"; ACCT="${R%%|*}"; PROFILE="${R#*|}"; echo "project-root: $PWD"; echo "branch: $B"; echo "engine: $ENG"; if [ "$ENG" = "codex" ]; then echo "codex-profile: ${PROFILE:-chatgpt}"; if command -v codex >/dev/null 2>&1; then echo "codex: $(codex --version 2>/dev/null) ✓"; else echo "codex: ⚠ NOT on PATH — cannot spawn a codex pane here"; fi; echo "codex-home: ${CODEX_HOME:-（unset — pane would fall back to ~/.codex; see Notes on the dual-home trap）}"; H="${CODEX_HOME:-$HOME/.codex}/hooks.json"; if [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H"; then echo "codex-hooks: SessionStart + PostToolUse present in $H ✓"; elif [ -f "$H" ] && grep -qs SessionStart "$H"; then echo "codex-hooks: ⚠ SessionStart present but PostToolUse missing in $H — cd-complete reports would remain active. Reinstall hooks from codex/README.md."; else echo "codex-hooks: ⚠ no SessionStart hook in $H — the pane would start with NO brief. Install hooks first (one-time): see codex/README.md in the conductor repo."; fi; [ -n "$ACCT" ] && echo "account: ignored for codex (CLAUDE_CONFIG_DIR is Claude-specific)"; else if [ -n "$ACCT" ]; then if [ -d "$ACCT" ] && grep -qs '"conductor-cc@conductor-local"[[:space:]]*:[[:space:]]*true' "$ACCT/settings.json"; then echo "account: $ACCT — conductor-cc enabled ✓ (pane gets SessionStart auto-bind + read-firewall)"; else echo "account: $ACCT — ⚠ conductor-cc NOT confirmed enabled here (dir missing, or plugin not enabled in its settings.json). The pane would spawn WITHOUT auto-bind/read-firewall. Fix the precondition first (see Notes: symlink this dir's plugins+hooks to a shared dir that has conductor-cc, or enable it here), or re-run without the account arg."; fi; else echo "account: (master's own CLAUDE_CONFIG_DIR)"; fi; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already tagged '$B' — focus it, don't respawn (its engine and account are fixed at spawn; re-entering does not switch them)"; else echo "tmux: available, no pane for '$B' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 A branch is a **separate session the user drives directly** — the master never sees its
 working history, only its final completion report. Do not do the branch's work here.
@@ -45,9 +45,10 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
   ```
 
   That single call resolves the branch id / engine / account from `$ARGUMENTS`, splits a new pane
-  off `$TMUX_PANE`, titles + colours it + stamps `@cd_branch`, relayouts, and launches the engine
-  with **`CD_BRANCH` set** (plus `@custom_title` for codex, `CLAUDE_CONFIG_DIR` for a claude
-  account) — so the branch auto-binds and receives its brief. It prints the new pane id.
+  off `$TMUX_PANE`, gives it an initial title + colour + stable `@cd_branch` identity, relayouts,
+  and launches the engine with **`CD_BRANCH` set** (plus best-effort `@custom_title` metadata for
+  codex, `CLAUDE_CONFIG_DIR` for a claude account) — so the branch auto-binds and receives its
+  brief. It prints the new pane id.
   **Do NOT hand-inline these steps as separate `tmux` commands.** When they were inline, a codex
   master dropped `CD_BRANCH` mid-sequence and the spawned pane came up as an *unbound master* with
   the wrong context; the one-script-call form is exactly what makes the spawn reliable no matter
@@ -72,12 +73,12 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
     the precondition automatically. Without the account arg the pane inherits the master's own
     `CLAUDE_CONFIG_DIR`.
   - **Engine (`claude` | `codex`, default `claude`).** Inside `spawn-branch` only the final launch
-    line differs by engine; everything else — pane title, colour, layout, `CD_BRANCH` auto-bind,
-    `.conductor/` state — is engine-agnostic, because the coordination substrate is the filesystem,
-    not any agent runtime.
+    line differs by engine; everything else — stable pane identity metadata, colour, layout,
+    `CD_BRANCH` auto-bind, `.conductor/` state — is engine-agnostic, because the coordination
+    substrate is the filesystem, not any agent runtime.
     Both engines receive **the same text**, produced by `scripts/branch-context.sh` (the single
     source of truth) and delivered through each engine's own `SessionStart` hook; codex implements
-    the same `hookSpecificOutput.additionalContext` contract as Claude Code. Three codex-specific
+    the same `hookSpecificOutput.additionalContext` contract as Claude Code. Six codex-specific
     facts, all measured:
     - **Hook trust.** codex refuses to run a hook whose entry is not in `[hooks.state]` of
       `config.toml` — and it does so **silently**: no warning, the session just starts with no
@@ -93,15 +94,28 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
       `api` token after `codex` to route that pane to the custom API profile. The shared base config
       remains unchanged, so existing sessions are not restarted or re-authenticated by a spawn.
       The legacy `aigw` token is normalized to the same `api` profile.
-    - **No `Stop` event.** codex has no `Stop` hook, so `stop-wip-nudge.sh` has no counterpart:
-      codex branches get the wip discipline from the injected text but not the periodic nudge.
+    - **Stop hook uses an adapter.** codex does have a top-level `Stop` event. Its rollout JSONL
+      represents tool calls differently from Claude transcripts, so `codex/stop-wip-nudge.sh`
+      selects the codex counter while sharing the same checkpoint/cooldown core. Do not repeat the
+      retired claim that codex has no Stop hook.
+    - **Long injected messages need a second Enter.** After `tmux send-keys` pastes text, the Codex
+      TUI can absorb the first delayed Enter as a newline instead of submitting, while tmux still
+      returns success. `cd-notify` and `cd-broadcast` therefore use `inject-message`: capture after
+      the first Enter, always send a second bare Enter, then capture again. The extra Enter is a
+      no-op for an already-empty composer, so this stays engine-neutral.
+    - **`pane_title` is not a branch id in codex.** Codex overwrites tmux's title with a generic
+      repo/cwd label (for example, several branches may all read `streaming`). Human pane lists
+      must show `@cd_branch`; all targeting uses `find-pane`, which matches that stable option
+      first. Claude's decorated title still contains the branch id, but title matching is only a
+      legacy fallback.
   - The new pane takes focus (deliberate — the user asked to *enter* the branch); the master
     keeps running beside it.
-  - The pane is **titled with the branch id** and `pane-border-status top` makes the title
-    visible as the pane's border label — `/conductor-cc:cd-broadcast` and the exists-check
-    above both target panes by title, so don't retitle it manually. (claude itself rewrites
-    the title to a decorated `… [CD-NNN][…] …` form once running; the matchers accept both
-    the bare id and that decorated form, but a manual title without the id breaks targeting.)
+  - The pane is **identified by `@cd_branch=<id>`**, not by its mutable title. Claude rewrites
+    `pane_title` to a decorated `… [CD-NNN][…] …` form; Codex overwrites it with a generic
+    repo/cwd label that carries no branch id. `pane-border-status top` still shows the runtime
+    title, while command preambles show `@cd_branch` alongside it for human identification.
+    `find-pane` targets the stable option first and accepts branch-bearing titles only for legacy
+    panes spawned before the option existed.
   - Each branch pane gets a **deterministic accent color** (default-fg tint via
     `select-pane -P`, derived from the branch number) — CD-001 is the same color across
     respawns and restarts, so color works as the branch's visual identity. The master pane

@@ -7,7 +7,7 @@ allowed-tools: ["Bash", "Read"]
 <!-- AUTO-GENERATED from commands-src/cd-broadcast.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Active branches and live tmux panes (your candidate targets):
-!`echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"; echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  #{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — broadcast unavailable; relay through the user instead"; fi`
+!`echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"; echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — broadcast unavailable; relay through the user instead"; fi`
 
 Request: `$ARGUMENTS`
 
@@ -18,34 +18,33 @@ Confirm outcomes through files (e.g. completion-reports appearing), not through 
 Do this:
 
 1. Resolve targets: the explicitly listed `CD-NNN` ids, or every `active` branch for
-   `--all-active`. A target is sendable only if a pane whose **title** matches the branch id
-   exists (see the pane list above — `/conductor-cc:cd-enter` titles panes on spawn). To resolve
-   a branch id to its pane id robustly, use
+   `--all-active`. A target is sendable only if `find-pane` resolves a live pane. It matches the
+   stable `@cd_branch` pane option first (required for Codex, whose title is generic) and legacy
+   branch-bearing titles second. To resolve a branch id to its pane id, use
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane CD-NNN` — it prints
-   `<pane-id>|<pane_current_command>` and matches BOTH title forms (bare `CD-NNN` and decorated
-   `… [CD-NNN][…] …`). **Do NOT hand-roll an `awk '$2==…'` matcher** in this command body —
-   slash-command `$1/$2` substitution clobbers awk field refs.
+   `<pane-id>|<pane_current_command>`. **Do NOT hand-roll an `awk '$2==…'` matcher** in this
+   command body — slash-command `$1/$2` substitution clobbers awk field refs.
 2. **Safety check each pane before sending** — only send if it is actually running an agent
    session (`pane_current_command` is `claude`, `node`, or `codex`). If it shows a bare shell
    (`bash`/`zsh`), the branch exited: sending would execute the text **as a shell command** —
    skip it and report instead.
-3. Send to each target **by pane id** (from the list above), never by index or the active
-   pane. Do ALL targets in **ONE Bash call** (every extra tool call round-trips the whole
-   master context). Inside it, text and Enter stay **two separate tmux invocations** — a
-   single send-keys' trailing Enter gets swallowed by the claude TUI's paste detection,
-   leaving the message sitting unsubmitted in the input box:
+3. Send to each target **by pane id** (from `find-pane`), never by index or the active pane.
+   Do ALL targets in **ONE Bash call** (every extra tool call round-trips the whole master
+   context). Use `inject-message`; it sends literal text, delays, sends the first Enter,
+   captures the pane, then **always sends a second bare Enter and captures again**. Codex can
+   absorb the first Enter as a pasted newline; the mandatory second Enter is a no-op when the
+   composer is already empty:
 
    ```bash
    MSG="<message>" && for P in <pane-id> <pane-id> …; do
-     tmux send-keys -t "$P" "$MSG"
-     sleep 0.3
-     tmux send-keys -t "$P" Enter
+     bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" inject-message "$P" "$MSG"
    done
    ```
 
-   If a message still sits unsubmitted, send that pane one more bare `Enter`. If the branch
-   is mid-turn, the text queues in its input box and submits when it can — that is fine.
-4. Report per target: sent / skipped (no pane) / skipped (not a claude session). Suggest a
+   Read each final capture. If a message still sits in the composer after the mandatory second
+   Enter, do not claim success: send another bare Enter, capture again, and report the anomaly.
+   If the branch is mid-turn, the submitted text queues until it can be processed — that is fine.
+4. Report per target: sent / skipped (no pane) / skipped (not an agent session). Suggest a
    file-level check the user can run later to verify compliance (e.g.
    `ls .conductor/branches/*/completion-report.md`).
 

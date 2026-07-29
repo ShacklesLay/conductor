@@ -192,8 +192,12 @@ case "$sub" in
       fi
     done
     # (b) path pointers: any path-like ASCII run (has '/' OR '.', so top-level files
-    #     like CLAUDE.md count too) that EXISTS (project-relative, cwd-relative, or absolute)
+    #     like CLAUDE.md count too) that EXISTS (project-relative, cwd-relative, or absolute).
+    #     Require at least one name character: syntax-only runs such as "/", ".", "..",
+    #     "./", and "../" occur naturally in prose (the notify footer itself says
+    #     "是否/何时") and otherwise resolve to root/cwd/parent as bogus pointers.
     for p in $(printf '%s' "$txt" | grep -oE '[A-Za-z0-9_./~-]+' 2>/dev/null); do
+      case "$p" in *[A-Za-z0-9_-]*) ;; *) continue ;; esac
       case "$p" in
         */*|*.*) if [ -e "$root/$p" ] || [ -e "$p" ]; then printf 'path:%s\n' "$p"; exit 0; fi ;;
       esac
@@ -225,6 +229,33 @@ print(json.dumps({"ts": ts, "from": frm, "to": to, "pointer": ptr, "msg": msg}, 
 PY
     exit 0
     ;;
+  inject-message)
+    # inject-message <pane-id> <text...> -> paste literal text into a live agent pane,
+    # submit it with the delay both TUIs need, capture the composer state, then ALWAYS
+    # send a second bare Enter and capture again.
+    #
+    # Claude normally submits on the first delayed Enter. Codex can absorb that Enter
+    # as a newline in paste mode, especially for long text, while still returning success
+    # from tmux. A second bare Enter is a no-op when the composer is already empty, so the
+    # engine-neutral sequence is safer than guessing from pane_current_command. Keeping it
+    # here prevents cd-notify/cd-broadcast callers from silently omitting the recovery step.
+    pane="${1:-}"; [ -n "$pane" ] || { echo "inject-message: pane id required" >&2; exit 2; }
+    [ "$#" -gt 0 ] && shift
+    msg="$*"
+    delay="${CD_TMUX_SUBMIT_DELAY:-0.3}"
+    lines="${CD_TMUX_CAPTURE_LINES:-12}"
+    tmux send-keys -l -t "$pane" "$msg" || exit 1
+    sleep "$delay"
+    tmux send-keys -t "$pane" Enter || exit 1
+    sleep "$delay"
+    printf 'capture after first Enter (%s):\n' "$pane"
+    tmux capture-pane -t "$pane" -p | tail -n "$lines" || exit 1
+    tmux send-keys -t "$pane" Enter || exit 1
+    sleep "$delay"
+    printf 'capture after mandatory second Enter (%s):\n' "$pane"
+    tmux capture-pane -t "$pane" -p | tail -n "$lines" || exit 1
+    exit 0
+    ;;
   spawn-branch)
     # spawn-branch <raw $ARGUMENTS> -> resolve branch/engine/account, split a new pane off
     # $TMUX_PANE, title/stamp/color it, relayout, and launch the engine with CD_BRANCH set so
@@ -245,8 +276,9 @@ PY
     bash "$0" relayout "$TMUX_PANE" 2>/dev/null || true
     prompt='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
     if [ "$eng" = "codex" ]; then
-      # codex does not self-title its pane (no OSC escape) — stamp @custom_title so its border
-      # shows the decorated title instead of the bare id (claude self-titles live, needs none).
+      # Codex overwrites pane_title with a generic repo/cwd label. Keep a best-effort human label
+      # in @custom_title for tmux configs that render it, but identity/targeting always uses the
+      # @cd_branch option stamped above.
       st="$(jq -r --arg x "$b" '.branches[$x].stable_title // $x' "$root/.conductor/registry.json" 2>/dev/null || echo "$b")"
       tmux set -p -t "$np" @custom_title "$st"
       tmux send-keys -t "$np" "CD_BRANCH='$b'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --profile '$profile' --dangerously-bypass-hook-trust \"$prompt\"" Enter
@@ -257,7 +289,7 @@ PY
     exit 0
     ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|pick-color <branch-id>|notify-check <text>|notify-log <from> <to> <ptr> <msg>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|pick-color <branch-id>|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>}" >&2
     exit 2
     ;;
 esac

@@ -20,7 +20,7 @@ claude_preamble: 'Refresh target: `$ARGUMENTS` — reset its context by reseedin
 
   State of `$ARGUMENTS` right now (brief exists? pane running? wip age?):
 
-  !`B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"; if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; if [ -f "$D/wip.md" ]; then echo "wip.md: present ($(wc -l < "$D/wip.md") lines, mtime $(date -r "$D/wip.md" ''+%H:%M:%S'' 2>/dev/null))"; else echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; fi; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "pane: ${P%%|*} running ''${P##*|}''"; else echo "pane: none titled $B (not currently open — respawn will use on-disk wip.md as-is)"; fi; fi`
+  !`B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"; if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; if [ -f "$D/wip.md" ]; then echo "wip.md: present ($(wc -l < "$D/wip.md") lines, mtime $(date -r "$D/wip.md" ''+%H:%M:%S'' 2>/dev/null))"; else echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; fi; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "pane: ${P%%|*} running ''${P##*|}''"; else echo "pane: none for $B (not currently open — respawn will use on-disk wip.md as-is)"; fi; fi`
 
   '
 codex_preamble: '**Step 0 — check the refresh target** (brief present? pane running? wip age?). (`$CODEX_HOME/skills/cd-refresh/scripts` is a symlink to the shared scripts.) Run and read:
@@ -30,7 +30,7 @@ codex_preamble: '**Step 0 — check the refresh target** (brief present? pane ru
 
   B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CODEX_HOME:-$HOME/.codex}/skills/cd-refresh"
 
-  if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: present ($(wc -l < "$D/wip.md") lines)" || echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "pane: ${P%%|*} running ''${P##*|}''" || echo "pane: none titled $B"; fi
+  if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: present ($(wc -l < "$D/wip.md") lines)" || echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "pane: ${P%%|*} running ''${P##*|}''" || echo "pane: none for $B"; fi
 
   ```
 

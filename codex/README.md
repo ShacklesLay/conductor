@@ -57,7 +57,7 @@ and completion-report digest, creates `snapshots/merges/CD-NNN.md` without overw
 actual patch target headers, not arbitrary prose, and rejects direct targets under the merge archive.
 The core remains the authority even if a machine-wide hook is untrusted or absent.
 
-## Three measured gotchas
+## Five measured gotchas
 
 **1. Hook trust — fails silently.** codex only runs hooks whose entry is recorded under
 `[hooks.state]` in `config.toml`, keyed `"<hooks.json path>:<event>:<i>:<j>"` with a
@@ -82,7 +82,15 @@ Fixed by stamping the `@cd_branch` **tmux pane option** at spawn and matching on
 conductor's own metadata, which no agent CLI touches. Title matching remains as a fallback for
 panes spawned before the change.
 
-**4. Resume changes session ids.** A resumed process can receive a new session id, so its old
+**4. Long tmux injections can retain the first Enter.** After text is pasted with
+`tmux send-keys`, Codex can treat the first delayed Enter as a newline and leave the message in
+the composer, even though tmux returned success. This was reproduced in multiple node-backed
+panes and becomes more likely with long text. `cd-notify` and `cd-broadcast` therefore route
+through `cd-tmux.sh inject-message`: capture after the first Enter, always send a second bare
+Enter, and capture again. An extra Enter is a no-op when the composer is already empty, so callers
+do not guess the target engine.
+
+**5. Resume changes session ids.** A resumed process can receive a new session id, so its old
 `bindings/<session>.json` no longer resolves. Both SessionStart adapters recover only when the
 current session is otherwise unbound, a real master already exists, and the current tmux pane has
 a valid `@cd_branch` naming a registry branch. They then rebuild the binding and set the branch
