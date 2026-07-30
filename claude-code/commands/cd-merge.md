@@ -6,16 +6,43 @@ allowed-tools: ["Bash", "Read", "Edit", "Write", "Task"]
 
 <!-- AUTO-GENERATED from commands-src/cd-merge.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
-Merge lifecycle start result and completion report (your ONLY branch artifact):
-!`B="$ARGUMENTS"; D=".conductor"; if python3 "@@PLUGIN_ROOT@@/scripts/registry.py" begin-merge "$D" "$B"; then echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; else echo "BEGIN MERGE FAILED — stop without verification or mutation."; fi; true`
+Mechanical preflight (deliberately BEFORE the lock: a card certain to be rejected must not
+hold the global merge lock while other cards queue), then — only if preflight did not fail —
+the merge lifecycle start and the completion report (your ONLY branch artifact):
+!`B="$ARGUMENTS"; D=".conductor"; R="${CLAUDE_PLUGIN_ROOT}"; test -f "$R/scripts/registry.py" || echo "PLUGIN ROOT UNRESOLVED ('$R') — Step 0 did not run; resolve the conductor scripts dir and run it by hand before anything else."; python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?; if [ "$PF" -eq 1 ]; then echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort. Return the fixes above to the branch and stop."; else if [ "$PF" -ne 0 ]; then echo "PREFLIGHT COULD NOT RUN (exit $PF) — this is NOT a pass; the verifier must run the mechanical checks itself."; fi; if python3 "$R/scripts/registry.py" begin-merge "$D" "$B"; then echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; else echo "BEGIN MERGE FAILED — stop without verification or mutation."; fi; fi; true`
 
 Steps (the completion report is the only branch artifact you may read; never read branch working history):
 
-1. **Check Step 0.** The preamble must have successfully run `begin-merge`, which atomically
-   acquired `.conductor/.merge-lock` and changed `report_ready → merge_pending`. If it reported an
-   error, stop; never overwrite another branch's lock.
+1. **Check Step 0 — preflight first, then the lifecycle.**
 
-2. **Verify first.** Launch the `cd-merge-verify` subagent (Task tool, `subagent_type: cd-merge-verify`) with the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, and the report path `.conductor/branches/$ARGUMENTS/completion-report.md`. It returns APPROVE/REJECT and, on APPROVE, writes the `.conductor/branches/$ARGUMENTS/report.approved` sentinel.
+   a. **Preflight (mechanical, no lock).** `scripts/merge_preflight.py` ran before `begin-merge`
+      and checked the shared index for staged ghost entries, the report for its mandatory
+      sections, each commit's file list, and any declared artifact digest.
+
+      - `VERDICT: FAIL` → the lifecycle was never started: **no lock, no sentinel, so do NOT run
+        `abort-merge`** — there is nothing to abort. Return the printed fixes to the branch
+        verbatim (they are copy-pasteable) and stop. **Never spawn the verifier on a card that
+        failed preflight**: a card certain to be rejected must not hold the global merge lock
+        while other cards queue, and a 10–30 minute verify pass must not be spent on a defect a
+        one-second check already named.
+      - `PREFLIGHT COULD NOT RUN` → not a pass. Proceed, but tell the verifier to perform the
+        mechanical checks itself.
+      - Warnings are not blocking, but each one is a question the verify pass must answer.
+      - **If the card writes a gitignored data product**, re-run it read-only (it takes no lock)
+        with `--artifact <product path>` and require every number in the report to be locked to
+        that digest before verifying anything else. `git status` cannot see a product being
+        rewritten after the report measured it.
+
+      Repo root, subdirectory prefix and ignore rules are derived from git, so nothing about a
+      project is hardcoded. A project that wants extra mandatory report sections or standing
+      artifact paths declares them in the optional `.conductor/preflight.json`
+      (`extra_report_sections`, `artifact_paths`); its absence is the normal case.
+
+   b. **Lifecycle.** The preamble must then have successfully run `begin-merge`, which atomically
+      acquired `.conductor/.merge-lock` and changed `report_ready → merge_pending`. If it reported
+      an error, stop; never overwrite another branch's lock.
+
+2. **Verify first.** Launch the `cd-merge-verify` subagent (Task tool, `subagent_type: cd-merge-verify`) with the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, and the report path `.conductor/branches/$ARGUMENTS/completion-report.md`. Pass on the preflight result from Step 0 so it spends its pass on the judgement work (tier choice, independent recomputation, meta-counterexample) instead of repeating the mechanical checks. It returns APPROVE/REJECT and, on APPROVE, writes the `.conductor/branches/$ARGUMENTS/report.approved` sentinel.
 
 3. **If REJECTED:** do not merge. Summarize what is missing, then run:
 
@@ -25,7 +52,9 @@ Steps (the completion report is the only branch artifact you may read; never rea
    ```
 
    This returns `merge_pending → report_ready`, removes this attempt's approval sentinel, and
-   releases only this branch's lock. Stop after reporting the rejection.
+   releases only this branch's lock. Stop after reporting the rejection. (This is the
+   post-lock path — a verifier REJECT. A **preflight** failure never took the lock and must not
+   be aborted; see Step 1a.)
 
 4. **If APPROVED, adjudicate every Proposed Global Decision explicitly.** Record exactly one
    disposition per item: `accepted`, `rejected`, `deferred`, or `needs_user`, with a short reason

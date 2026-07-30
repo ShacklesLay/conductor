@@ -5,26 +5,61 @@ description: "Verify a branch report, adjudicate durable outcomes, archive it, a
 
 <!-- AUTO-GENERATED from commands-src/cd-merge.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
-**Step 0 — atomically begin the lifecycle and load the completion report (your ONLY branch artifact).** Run and
-read the output:
+**Step 0 — run the mechanical preflight, then (only if it did not fail) atomically begin the lifecycle and load
+the completion report (your ONLY branch artifact).** The preflight deliberately runs BEFORE the lock: a card
+certain to be rejected must not hold the global merge lock while other cards queue. Run and read the output:
 
 ```bash
-B="$ARGUMENTS"; D=".conductor"
-if python3 "@@PLUGIN_ROOT@@/scripts/registry.py" begin-merge "$D" "$B"; then
-  echo "=== completion-report.md ($B) ==="
-  cat "$D/branches/$B/completion-report.md"
+B="$ARGUMENTS"; D=".conductor"; R="${CODEX_HOME:-$HOME/.codex}/skills/cd-merge"
+python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?
+if [ "$PF" -eq 1 ]; then
+  echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort."
+  echo "Return the fixes above to the branch and stop."
 else
-  echo "BEGIN MERGE FAILED — stop without verification or mutation."
+  if [ "$PF" -ne 0 ]; then
+    echo "PREFLIGHT COULD NOT RUN (exit $PF) — this is NOT a pass; the verifier must run the mechanical checks itself."
+  fi
+  if python3 "$R/scripts/registry.py" begin-merge "$D" "$B"; then
+    echo "=== completion-report.md ($B) ==="
+    cat "$D/branches/$B/completion-report.md"
+  else
+    echo "BEGIN MERGE FAILED — stop without verification or mutation."
+  fi
 fi
 ```
 
 Steps (the completion report is the only branch artifact you may read; never read branch working history):
 
-1. **Check Step 0.** The preamble must have successfully run `begin-merge`, which atomically
-   acquired `.conductor/.merge-lock` and changed `report_ready → merge_pending`. If it reported an
-   error, stop; never overwrite another branch's lock.
+1. **Check Step 0 — preflight first, then the lifecycle.**
 
-2. **Verify first.** Spawn an isolated Codex verifier with `spawn_agent` and wait for its result with `wait_agent`; inline verification in the master session is forbidden. Give the verifier the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, and the report path `.conductor/branches/$ARGUMENTS/completion-report.md`. Instruct it to adversarially confirm every mandatory section is present and truthful, deliverables are real (spot-check paths/commits), decisions expose all disposition inputs, candidate invariants contain all six evidence fields, and claims are evidenced; it must not read branch working history or edit any file. Apply the same bar as the `cd-merge-verify` agent (see `claude-code/agents/cd-merge-verify.md`). If no isolated sub-agent is available, stop and report blocked verification rather than falling back inline. Only after APPROVE may the master run `touch .conductor/branches/$ARGUMENTS/report.approved`; on REJECT, follow Step 3. The engine-neutral finalizer independently requires this sentinel.
+   a. **Preflight (mechanical, no lock).** `scripts/merge_preflight.py` ran before `begin-merge`
+      and checked the shared index for staged ghost entries, the report for its mandatory
+      sections, each commit's file list, and any declared artifact digest.
+
+      - `VERDICT: FAIL` → the lifecycle was never started: **no lock, no sentinel, so do NOT run
+        `abort-merge`** — there is nothing to abort. Return the printed fixes to the branch
+        verbatim (they are copy-pasteable) and stop. **Never spawn the verifier on a card that
+        failed preflight**: a card certain to be rejected must not hold the global merge lock
+        while other cards queue, and a 10–30 minute verify pass must not be spent on a defect a
+        one-second check already named.
+      - `PREFLIGHT COULD NOT RUN` → not a pass. Proceed, but tell the verifier to perform the
+        mechanical checks itself.
+      - Warnings are not blocking, but each one is a question the verify pass must answer.
+      - **If the card writes a gitignored data product**, re-run it read-only (it takes no lock)
+        with `--artifact <product path>` and require every number in the report to be locked to
+        that digest before verifying anything else. `git status` cannot see a product being
+        rewritten after the report measured it.
+
+      Repo root, subdirectory prefix and ignore rules are derived from git, so nothing about a
+      project is hardcoded. A project that wants extra mandatory report sections or standing
+      artifact paths declares them in the optional `.conductor/preflight.json`
+      (`extra_report_sections`, `artifact_paths`); its absence is the normal case.
+
+   b. **Lifecycle.** The preamble must then have successfully run `begin-merge`, which atomically
+      acquired `.conductor/.merge-lock` and changed `report_ready → merge_pending`. If it reported
+      an error, stop; never overwrite another branch's lock.
+
+2. **Verify first.** Spawn an isolated Codex verifier with `spawn_agent` and wait for its result with `wait_agent`; inline verification in the master session is forbidden. Give the verifier the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, the report path `.conductor/branches/$ARGUMENTS/completion-report.md`, and the Step 0 preflight result. Instruct it to adversarially confirm every mandatory section is present and truthful, deliverables are real (spot-check paths/commits), decisions expose all disposition inputs, candidate invariants contain all six evidence fields, and claims are evidenced by ITS OWN recomputation rather than the report's echo; it must not read the branch's working history (wip/ledger/reviews/transcript) and must not mutate the repository — it may and should read source, run the project's gates, and experiment inside a scratch dir. Apply the same bar as the `cd-merge-verify` agent, including its verification tiers and techniques (see `claude-code/agents/cd-merge-verify.md` — read it). If no isolated sub-agent is available, stop and report blocked verification rather than falling back inline. Only after APPROVE may the master run `touch .conductor/branches/$ARGUMENTS/report.approved`; on REJECT, follow Step 3. The engine-neutral finalizer independently requires this sentinel.
 
 3. **If REJECTED:** do not merge. Summarize what is missing, then run:
 
@@ -34,7 +69,9 @@ Steps (the completion report is the only branch artifact you may read; never rea
    ```
 
    This returns `merge_pending → report_ready`, removes this attempt's approval sentinel, and
-   releases only this branch's lock. Stop after reporting the rejection.
+   releases only this branch's lock. Stop after reporting the rejection. (This is the
+   post-lock path — a verifier REJECT. A **preflight** failure never took the lock and must not
+   be aborted; see Step 1a.)
 
 4. **If APPROVED, adjudicate every Proposed Global Decision explicitly.** Record exactly one
    disposition per item: `accepted`, `rejected`, `deferred`, or `needs_user`, with a short reason
