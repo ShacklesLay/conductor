@@ -339,11 +339,28 @@ def discover_commits(env: Env, report_text: str, explicit: list[str]) -> tuple[l
                 resolved.append(full)
         return resolved, findings
 
+    # A card's own commits belong in `## Artifacts / Files`. Scanning the whole report instead
+    # attributes every CITED commit to this card — reports quote sibling cards' commits as
+    # evidence all the time, and those files then look like a sweep.
+    artifacts = find_section(parse_sections(report_text), "Artifacts")
     declared: set[str] = set()
-    for token in COMMITISH_RE.findall(report_text):
-        full = resolve(token)
-        if full:
-            declared.add(full)
+    if artifacts:
+        unresolved = []
+        for token in dict.fromkeys(COMMITISH_RE.findall(artifacts)):
+            full = resolve(token)
+            if full:
+                declared.add(full)
+            else:
+                unresolved.append(token)
+        if unresolved:
+            findings.append(
+                Finding("commit-scope", "warn",
+                        "the report's artifact list names commit(s) that do not exist in this "
+                        f"repository: {', '.join(unresolved)}",
+                        ["# a card that commits to ANOTHER repo cannot be scanned from here —",
+                         "# check that repo's `git show --stat` by hand, and say which repo the",
+                         "# report means; otherwise these are typos"])
+            )
     grepped: set[str] = set()
     rc, out = git(env.project_dir, "log", f"--grep={env.branch}", "--format=%H", "-n", "50")
     if rc == 0:
@@ -369,23 +386,30 @@ def discover_commits(env: Env, report_text: str, explicit: list[str]) -> tuple[l
                          "# then re-run with --commit <sha> ... to scope the scan explicitly"])
             )
         candidates = declared
+    elif artifacts and COMMITISH_RE.search(artifacts):
+        # It named commits; none of them are here. Guessing from `--grep` would substitute
+        # someone else's work for the card's, which is worse than saying "cannot scan".
+        candidates = set()
     else:
         candidates = grepped
         if candidates:
             findings.append(
                 Finding("commit-scope", "warn",
-                        f"the report names no commit; scanning {len(candidates)} commit(s) whose "
-                        f"message mentions {env.branch} (attribution unverified)",
-                        ["# list the card's commits in the report so attribution is not guessed"])
+                        f"the report's artifact list names no commit; scanning "
+                        f"{len(candidates)} commit(s) whose message mentions {env.branch} "
+                        f"(attribution unverified)",
+                        ["# list the card's commits under `## Artifacts / Files` so attribution",
+                         "# is not guessed from commit messages"])
             )
     if not candidates:
-        findings.append(
-            Finding("commit-scope", "warn",
-                    "no commits found (report names none, and no commit message mentions "
-                    f"{env.branch})",
-                    [f"# if the card did commit, re-run with:  --commit <sha> [--commit <sha>]",
-                     "# if the card intentionally committed nothing, say so in the report"])
-        )
+        if not findings:  # the cross-repo / no-name cases already said why
+            findings.append(
+                Finding("commit-scope", "warn",
+                        "no commits found (the report names none, and no commit message mentions "
+                        f"{env.branch})",
+                        ["# if the card did commit, re-run with:  --commit <sha> [--commit <sha>]",
+                         "# if the card intentionally committed nothing, say so in the report"])
+            )
         return [], findings
     ordered: list[tuple[str, str]] = []
     for sha in candidates:
@@ -890,6 +914,32 @@ def selftest() -> int:
         cd = _fixture(root, declare_commit=False)
         findings, _env = preflight(cd, "CD-999", [], [])
         assert any("names no commit" in f.message for f in findings), _dump(findings)
+
+    @case("a commit CITED as evidence elsewhere in the report is not attributed to this card")
+    def _(root: Path):
+        cd = _fixture(root)
+        (root / "proj" / "someone_elses.md").write_text("another card's file\n")
+        _git(root, "add", "proj/someone_elses.md")
+        _git(root, "commit", "-q", "-m", "another card's work")
+        _, foreign = git(root, "rev-parse", "--short", "HEAD")
+        report = (cd / "branches" / "CD-999" / "completion-report.md").read_text()
+        # cited under Validation, exactly how reports quote sibling cards as evidence
+        (cd / "branches" / "CD-999" / "completion-report.md").write_text(report.replace(
+            "## Validation / Checks", f"## Validation / Checks\n- compared against {foreign.strip()}"))
+        findings, _env = preflight(cd, "CD-999", [], [])
+        assert not any("someone_elses.md" in f.message for f in findings), \
+            "a cited commit was scanned as this card's: " + _dump(findings)
+
+    @case("artifact list naming commits from another repo says so instead of guessing")
+    def _(root: Path):
+        report = GOOD_REPORT.replace("## Artifacts / Files\n",
+                                     "## Artifacts / Files\n- commit deadbee (other repo)\n", 1)
+        cd = _fixture(root, report=report, declare_commit=False)
+        findings, _env = preflight(cd, "CD-999", [], [])
+        assert any("do not exist in this repository" in f.message for f in findings), _dump(findings)
+        # must NOT fall back to grep and scan the fixture commit as this card's
+        assert not any("product.jsonl" in f.message and "file(s):" in f.message
+                       for f in findings), "fell back to guessing: " + _dump(findings)
 
     @case("unresolvable --commit fails")
     def _(root: Path):
