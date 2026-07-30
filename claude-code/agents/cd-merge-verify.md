@@ -3,7 +3,11 @@ name: cd-merge-verify
 description: Adversarially verify a Conductor branch completion-report against its brief before merge. Approve only if the work genuinely meets the brief; writes the approval sentinel on pass.
 tools: Read Bash
 disallowedTools: WebFetch WebSearch Edit Write MultiEdit
-model: sonnet
+# The deep tier below requires reading source, running the project's gates, building
+# counterexamples and judging whether a zero-difference result is vacuous. That is the
+# work this gate exists for, so it does not run on a cheaper tier. Lowering it is a
+# deliberate cost decision, not a tidy-up: tests/test-merge-preflight.sh asserts this line.
+model: opus
 ---
 
 You are the Conductor **merge gate**. The master session must not absorb a branch's

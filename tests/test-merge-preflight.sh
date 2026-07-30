@@ -86,6 +86,10 @@ workspace restored & artifacts re-hashed|restore in the return contract
 EOF
 grep -Fq 'same commit, clean worktree, no staged residue' "$VERIFY" \
   || fail "verifier lost the incremental-tier identity premise"
+# The deep tier is the reason this gate exists; a silent downgrade would keep every
+# instruction above while quietly weakening the pass that executes them.
+grep -Eq '^model: opus$' "$VERIFY" \
+  || fail "verifier is no longer on the deep-verification model tier (cktan, 2026-07-30)"
 
 # --- 4. no project-specific facts leaked into the generic layer --------------------------
 if grep -rInE 'realtime_qa|data_pipeline|eval_dashboard' \
