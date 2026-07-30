@@ -24,17 +24,17 @@ substitutions:
     claude: "Launch the `cd-merge-verify` subagent (Task tool, `subagent_type: cd-merge-verify`) with the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, and the report path `.conductor/branches/$ARGUMENTS/completion-report.md`. Pass on the preflight result from Step 0 so it spends its pass on the judgement work (tier choice, independent recomputation, meta-counterexample) instead of repeating the mechanical checks. It returns APPROVE/REJECT and, on APPROVE, writes the `.conductor/branches/$ARGUMENTS/report.approved` sentinel."
     codex: "Spawn an isolated Codex verifier with `spawn_agent` and wait for its result with `wait_agent`; inline verification in the master session is forbidden. Give the verifier the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, the report path `.conductor/branches/$ARGUMENTS/completion-report.md`, and the Step 0 preflight result. Instruct it to adversarially confirm every mandatory section is present and truthful, deliverables are real (spot-check paths/commits), decisions expose all disposition inputs, candidate invariants contain all six evidence fields, and claims are evidenced by ITS OWN recomputation rather than the report's echo; it must not read the branch's working history (wip/ledger/reviews/transcript) and must not mutate the repository — it may and should read source, run the project's gates, and experiment inside a scratch dir. Apply the same bar as the `cd-merge-verify` agent, including its verification tiers and techniques (see `claude-code/agents/cd-merge-verify.md` — read it). If no isolated sub-agent is available, stop and report blocked verification rather than falling back inline. Only after APPROVE may the master run `touch .conductor/branches/$ARGUMENTS/report.approved`; on REJECT, follow Step 3. The engine-neutral finalizer independently requires this sentinel."
 
-# ⚠ The preambles below spell their engine's plugin root out LITERALLY and must not be
-# re-tokenized: sync-commands.sh applies `substitutions` to the BODY only, so a
-# `@@PLUGIN_ROOT@@` in a preamble ships verbatim into the generated file and can never
-# resolve at runtime (this command shipped exactly that bug until 2026-07-30). A preamble is
-# already per-engine, so the token buys nothing here. `${CLAUDE_PLUGIN_ROOT}` is substituted
-# by the CLI for plugin-provided commands; `${CODEX_HOME:-...}` is a plain shell expansion.
+# ⚠ Both preambles resolve the plugin root into `R` FIRST and check it, because Step 0 is
+# where the whole lifecycle starts: if that path is wrong, every later step fails in a way
+# that looks like a lifecycle bug. Until 2026-07-30 sync-commands.sh substituted tokens in
+# the body only, so `@@PLUGIN_ROOT@@` here shipped verbatim and this command's `begin-merge`
+# line could never open the file; the generator now substitutes preambles too AND hard-fails
+# if any `@@TOKEN@@` survives into a generated artifact.
 claude_preamble: |
   Mechanical preflight (deliberately BEFORE the lock: a card certain to be rejected must not
   hold the global merge lock while other cards queue), then — only if preflight did not fail —
   the merge lifecycle start and the completion report (your ONLY branch artifact):
-  !`B="$ARGUMENTS"; D=".conductor"; R="${CLAUDE_PLUGIN_ROOT}"; test -f "$R/scripts/registry.py" || echo "PLUGIN ROOT UNRESOLVED ('$R') — Step 0 did not run; resolve the conductor scripts dir and run it by hand before anything else."; python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?; if [ "$PF" -eq 1 ]; then echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort. Return the fixes above to the branch and stop."; else if [ "$PF" -ne 0 ]; then echo "PREFLIGHT COULD NOT RUN (exit $PF) — this is NOT a pass; the verifier must run the mechanical checks itself."; fi; if python3 "$R/scripts/registry.py" begin-merge "$D" "$B"; then echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; else echo "BEGIN MERGE FAILED — stop without verification or mutation."; fi; fi; true`
+  !`B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"; test -f "$R/scripts/registry.py" || echo "PLUGIN ROOT UNRESOLVED ('$R') — Step 0 did not run; resolve the conductor scripts dir and run it by hand before anything else."; python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?; if [ "$PF" -eq 1 ]; then echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort. Return the fixes above to the branch and stop."; else if [ "$PF" -ne 0 ]; then echo "PREFLIGHT COULD NOT RUN (exit $PF) — this is NOT a pass; the verifier must run the mechanical checks itself."; fi; if python3 "$R/scripts/registry.py" begin-merge "$D" "$B"; then echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; else echo "BEGIN MERGE FAILED — stop without verification or mutation."; fi; fi; true`
 
 codex_preamble: |
   **Step 0 — run the mechanical preflight, then (only if it did not fail) atomically begin the lifecycle and load
@@ -42,7 +42,7 @@ codex_preamble: |
   certain to be rejected must not hold the global merge lock while other cards queue. Run and read the output:
 
   ```bash
-  B="$ARGUMENTS"; D=".conductor"; R="${CODEX_HOME:-$HOME/.codex}/skills/cd-merge"
+  B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"
   python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?
   if [ "$PF" -eq 1 ]; then
     echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort."

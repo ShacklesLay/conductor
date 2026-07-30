@@ -31,7 +31,7 @@ MODE="write"
 command -v python3 >/dev/null 2>&1 || { echo "sync-commands.sh: python3 required" >&2; exit 2; }
 
 REPO_ROOT="$REPO_ROOT" MODE="$MODE" python3 - <<'PY'
-import json, os, sys, tempfile, difflib
+import json, os, re, sys, tempfile, difflib
 from pathlib import Path
 
 try:
@@ -48,25 +48,43 @@ CODEX_SKILLS = REPO / "skills"
 HDR = ("<!-- AUTO-GENERATED from commands-src/{name}.{{body.md,meta.yaml}} by "
        "sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->")
 
+RESIDUAL_TOKEN_RE = re.compile(r"@@[A-Za-z0-9_]+@@")
+
 
 def dq(s: str) -> str:
     """YAML double-quoted scalar (JSON scalars are valid YAML), non-ASCII kept literal."""
     return json.dumps(s, ensure_ascii=False)
 
 
-def apply_subst(meta, body, engine):
+def apply_subst(meta, text, engine):
     """Per-engine token substitution for the ONE genuinely engine-specific bit a
     shared body can carry (e.g. the shared-scripts path: claude resolves it via
     ${CLAUDE_PLUGIN_ROOT}, codex via a $CODEX_HOME skill-local symlink). The LOGIC
-    stays single-source; only the resolved path token differs. Fails loud if a body
-    uses a token the meta does not map for this engine."""
+    stays single-source; only the resolved path token differs. Fails loud if the text
+    uses a token the meta does not map for this engine.
+
+    Applies to the PREAMBLE as well as the body. It did not until 2026-07-30, and the
+    failure was silent: cd-merge's Step 0 shipped a literal @@PLUGIN_ROOT@@ in both
+    engine artifacts, so its `begin-merge` line could never open the file."""
     for token, mapping in (meta.get("substitutions") or {}).items():
-        if token in body:
+        if token in text:
             if engine not in mapping:
-                sys.exit(f"{meta['name']}: body uses {token} but substitutions has "
+                sys.exit(f"{meta['name']}: text uses {token} but substitutions has "
                          f"no '{engine}' value for it")
-            body = body.replace(token, mapping[engine])
-    return body
+            text = text.replace(token, mapping[engine])
+    return text
+
+
+def assert_no_residual_tokens(path, content):
+    """No @@TOKEN@@ may survive into a generated artifact. A leftover token is not a
+    cosmetic defect: it ships as a path/argument that cannot resolve at runtime, and
+    nothing downstream notices. Fail the build instead."""
+    leftover = sorted(set(RESIDUAL_TOKEN_RE.findall(content)))
+    if leftover:
+        sys.exit(f"{path.name}: generated artifact still contains unsubstituted "
+                 f"token(s) {', '.join(leftover)} — add them to the meta's "
+                 f"`substitutions` (with a value for every engine), or stop using the "
+                 f"token there.")
 
 
 def render_claude(name, meta, body):
@@ -80,7 +98,7 @@ def render_claude(name, meta, body):
         fm.append("allowed-tools: " + json.dumps(tools, ensure_ascii=False))
     fm.append("---")
     parts = ["\n".join(fm), "", HDR.format(name=name), ""]
-    pre = (meta.get("claude_preamble") or "").rstrip("\n")
+    pre = apply_subst(meta, (meta.get("claude_preamble") or ""), "claude").rstrip("\n")
     if pre:
         parts += [pre, ""]
     parts.append(body.rstrip("\n") + "\n")
@@ -91,7 +109,7 @@ def render_codex_skill(name, meta, body):
     body = apply_subst(meta, body, "codex")
     fm = ["---", f"name: {name}", f"description: {dq(meta['description'])}", "---"]
     parts = ["\n".join(fm), "", HDR.format(name=name), ""]
-    pre = (meta.get("codex_preamble") or "").rstrip("\n")
+    pre = apply_subst(meta, (meta.get("codex_preamble") or ""), "codex").rstrip("\n")
     if pre:
         parts += [pre, ""]
     parts.append(body.rstrip("\n") + "\n")
@@ -119,8 +137,12 @@ def targets():
         name = meta_path.name[: -len(".meta.yaml")]
         meta = yaml.safe_load(meta_path.read_text()) or {}
         body = (SRC / f"{name}.body.md").read_text()
-        yield CLAUDE_CMD / f"{name}.md", render_claude(name, meta, body)
-        yield CODEX_SKILLS / name / "SKILL.md", render_codex_skill(name, meta, body)
+        for path, content in (
+            (CLAUDE_CMD / f"{name}.md", render_claude(name, meta, body)),
+            (CODEX_SKILLS / name / "SKILL.md", render_codex_skill(name, meta, body)),
+        ):
+            assert_no_residual_tokens(path, content)
+            yield path, content
         oy = render_openai_yaml(meta)
         if oy is not None:
             yield CODEX_SKILLS / name / "agents" / "openai.yaml", oy

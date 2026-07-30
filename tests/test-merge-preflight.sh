@@ -45,15 +45,22 @@ for file in "$META" "$CLAUDE" "$CODEX"; do
   grep -Fq 'PREFLIGHT COULD NOT RUN' "$file" \
     || fail "$file treats a non-runnable preflight as a pass"
 done
-for file in "$META" "$CLAUDE" "$CODEX"; do
-  # the preflight must be invoked before begin-merge in the same script
-  python3 - "$file" <<'PY' || fail "preflight not ordered before begin-merge"
-import sys
-text = open(sys.argv[1]).read()
-pre, begin = text.find("merge_preflight.py"), text.find("begin-merge")
-sys.exit(0 if 0 <= pre < begin else 1)
+# Ordering is checked on the SOURCE preambles, per preamble value — a whole-file offset
+# comparison is not a proof of order: prose and comments mention `begin-merge` too, and the
+# claude preamble is a single line containing both calls. §5 below proves the ordering the
+# only way that actually counts, by executing the generated artifacts.
+python3 - "$META" <<'PY' || fail "preflight not ordered before begin-merge in a preamble"
+import sys, yaml
+meta = yaml.safe_load(open(sys.argv[1]))
+for key in ("claude_preamble", "codex_preamble"):
+    text = meta.get(key) or ""
+    if "begin-merge" not in text:
+        continue
+    pre, begin = text.find("merge_preflight.py"), text.find("begin-merge")
+    if not 0 <= pre < begin:
+        print(f"{key}: preflight at {pre}, begin-merge at {begin}", file=sys.stderr)
+        sys.exit(1)
 PY
-done
 for file in "$SOURCE" "$CLAUDE" "$CODEX"; do
   grep -Fq 'do NOT run' "$file" \
     || fail "$file lacks the 'preflight failure takes no lock, do not abort' rule"
