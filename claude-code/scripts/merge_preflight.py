@@ -82,9 +82,13 @@ CHECKS = [
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 SHA256_RE = re.compile(r"\b[0-9a-f]{64}\b")
-# \b on both sides means a token inside a 64-hex sha256 can never match. Requiring
-# at least one a-f also keeps decimal byte counts such as 1054740 out.
-COMMITISH_RE = re.compile(r"\b(?=[0-9a-f]{7,40}\b)[0-9a-f]*[a-f][0-9a-f]*\b")
+# \b on both sides means a token inside a 64-hex sha256 can never match.
+# Decimal byte counts are excluded by the trailing SIZE UNIT, not by requiring an a-f
+# digit: 4.0% of reps/streaming commits and 5.6% of reps/conductor commits are
+# all-digit abbreviations (theory: (10/16)^7 ~ 3.7%), so an a-f requirement silently
+# drops ~1 commit in 25 from auto-discovery. Excluding "<n> B" has no false negatives.
+COMMITISH_RE = re.compile(
+    r"\b[0-9a-f]{7,40}\b(?!\s*(?:[KMGTP]?i?B\b|bytes?\b|字节))")
 # Path-ish tokens: slash-bearing paths first (higher precision), then bare filenames
 # with an extension. Candidates only count once they resolve to a real file on disk.
 PATHISH_RE = re.compile(r"[\w~@.+-]*(?:/[\w~@.+-]+)+|[\w~@+-]+(?:\.[\w+-]+)+")
@@ -940,6 +944,37 @@ def selftest() -> int:
         # must NOT fall back to grep and scan the fixture commit as this card's
         assert not any("product.jsonl" in f.message and "file(s):" in f.message
                        for f in findings), "fell back to guessing: " + _dump(findings)
+
+    @case("an ALL-DIGIT abbreviated sha is still discovered")
+    def _(root: Path):
+        # ~4% of real commits abbreviate to digits only ((10/16)^7). An earlier fix
+        # excluded byte counts by demanding an a-f digit, which silently dropped those
+        # commits from auto-discovery — this case is what makes that shortcut fail.
+        cd = _fixture(root, declare_commit=False)
+        sha = ""
+        for i in range(400):                      # walk commits until one is all-digit
+            (root / "proj" / "src" / "tool.py").write_text(f"print({i})\n")
+            _git(root, "commit", "-q", "-am", f"bump {i}")
+            _, short = git(root, "rev-parse", "--short", "HEAD")
+            if short.strip().isdigit():
+                sha = short.strip()
+                break
+        assert sha, "no all-digit short sha in 400 commits — rerun; this is probabilistic"
+        report = (cd / "branches" / "CD-999" / "completion-report.md").read_text()
+        (cd / "branches" / "CD-999" / "completion-report.md").write_text(
+            report.replace("## Artifacts / Files\n",
+                           f"## Artifacts / Files\n- commit {sha}\n", 1))
+        findings, _env = preflight(cd, "CD-999", [], [])
+        # Assert on the ATTRIBUTION MECHANISM, not the outcome: when the sha is not
+        # recognised the code silently falls back to `git log --grep`, which lists the
+        # same files — so asserting "tool.py appears" passes either way and proves nothing.
+        assert not any("names no commit" in f.message for f in findings), \
+            f"all-digit sha {sha} was not seen as a commit, so attribution fell back to " \
+            "guessing: " + _dump(findings)
+        assert not any("do not exist in this repository" in f.message for f in findings), \
+            f"all-digit sha {sha} was not recognised as a commit: " + _dump(findings)
+        assert any("tool.py" in f.message for f in findings), \
+            f"all-digit sha {sha} resolved but its files were not listed: " + _dump(findings)
 
     @case("artifact byte count is not a commit, while a real sha still is")
     def _(root: Path):
