@@ -82,9 +82,9 @@ CHECKS = [
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 SHA256_RE = re.compile(r"\b[0-9a-f]{64}\b")
-# \b on both sides means a token inside a 64-hex sha256 can never match, so
-# declared digests are not mistaken for abbreviated commit ids.
-COMMITISH_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
+# \b on both sides means a token inside a 64-hex sha256 can never match. Requiring
+# at least one a-f also keeps decimal byte counts such as 1054740 out.
+COMMITISH_RE = re.compile(r"\b(?=[0-9a-f]{7,40}\b)[0-9a-f]*[a-f][0-9a-f]*\b")
 # Path-ish tokens: slash-bearing paths first (higher precision), then bare filenames
 # with an extension. Candidates only count once they resolve to a real file on disk.
 PATHISH_RE = re.compile(r"[\w~@.+-]*(?:/[\w~@.+-]+)+|[\w~@+-]+(?:\.[\w+-]+)+")
@@ -940,6 +940,15 @@ def selftest() -> int:
         # must NOT fall back to grep and scan the fixture commit as this card's
         assert not any("product.jsonl" in f.message and "file(s):" in f.message
                        for f in findings), "fell back to guessing: " + _dump(findings)
+
+    @case("artifact byte count is not a commit, while a real sha still is")
+    def _(root: Path):
+        report = GOOD_REPORT.replace(
+            "- product.jsonl", "- docs/INDEX.md (1054740 B)\n- product.jsonl")
+        cd = _fixture(root, report=report)
+        findings, _env = preflight(cd, "CD-999", [], [])
+        assert not any("1054740" in f.message for f in findings), _dump(findings)
+        assert not [f for f in findings if f.level in {"fail", "warn"}], _dump(findings)
 
     @case("unresolvable --commit fails")
     def _(root: Path):
