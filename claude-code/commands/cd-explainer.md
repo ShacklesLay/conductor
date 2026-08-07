@@ -45,9 +45,9 @@ question".
 - Otherwise spawn it. **Engine: default `claude`; pass `codex` as the argument
   (`/conductor-cc:cd-explainer codex`) to spawn a codex-driven explainer** — the
   `CD_ROLE=explainer` SessionStart binding is engine-neutral (both engines' hooks read the same
-  `explainer-context.sh` charter SoT). Shared setup (gray accent = the non-authoritative side
-  channel; `@cd_branch=CD-E01` is conductor's own metadata so cd-notify/broadcast/find-pane can
-  target the pane regardless of the engine's own title):
+  `explainer-context.sh` charter SoT). Shared setup (`@cd_branch=CD-E01` is conductor's own
+  metadata so cd-notify/broadcast/find-pane can target the pane regardless of the engine's own
+  title; colour is assigned independently by the user's tmux pane lifecycle hooks):
 
   ```bash
   # Adaptive layout via the shared script (slash-command $1/$2 substitution would clobber an
@@ -56,7 +56,6 @@ question".
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "CD-E01" && \
   tmux set -p -t "$NP" @cd_branch "CD-E01" && \
-  tmux select-pane -t "$NP" -P "fg=colour245" && \
   tmux set -w -t "$NP" pane-border-status top && \
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
   ```

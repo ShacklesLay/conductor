@@ -152,21 +152,6 @@ case "$sub" in
     printf '%s|%s|%s|%s\n' "$b" "$eng" "$acct" "$profile"
     exit 0
     ;;
-  pick-color)
-    # pick-color <branch-id> -> print the tmux 256-colour index for a branch's
-    # deterministic accent (same branch id => same colour across respawns). This is
-    # the SINGLE SOURCE of the palette for both cd-enter and cd-refresh. The modulo is
-    # $# (the palette length itself) so len(PALETTE)==modulo is structurally guaranteed
-    # -- two LIVE branches collide only when their numbers are congruent mod $#. Grow
-    # the list to make collisions rarer; nothing else to keep in sync. All entries are
-    # non-white, readable on a dark bg. cd-explainer uses a fixed 245 and skips this.
-    b="${1:-}"
-    set -- 117 150 215 183 210 222 109 147 39 114 203 141 179 168 45 99
-    num=$(printf '%s' "$b" | tr -dc 0-9)
-    idx=$(( (10#${num:-0} % $#) + 1 ))
-    printf '%s\n' "${!idx}"
-    exit 0
-    ;;
   notify-check)
     # notify-check <text...> -> if a resolvable durable pointer is present, print it
     # (`commit:<hash>` / `path:<p>`) and exit 0. "Resolvable" = a real commit
@@ -258,7 +243,7 @@ PY
     ;;
   spawn-branch)
     # spawn-branch <raw $ARGUMENTS> -> resolve branch/engine/account, split a new pane off
-    # $TMUX_PANE, title/stamp/color it, relayout, and launch the engine with CD_BRANCH set so
+    # $TMUX_PANE, title/stamp it, relayout, and launch the engine with CD_BRANCH set so
     # the branch auto-binds + receives its brief. ONE call: a model driving cd-enter cannot drop
     # CD_BRANCH or mis-order the multi-step spawn (a codex master did exactly that when the steps
     # were inline in the command body — the pane came up as an unbound master). Prints the new
@@ -271,7 +256,6 @@ PY
     np="$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "$root")" || { echo "spawn-branch: split-window failed" >&2; exit 1; }
     tmux select-pane -t "$np" -T "$b"
     tmux set -p -t "$np" @cd_branch "$b"
-    c="$(bash "$0" pick-color "$b")"; tmux select-pane -t "$np" -P "fg=colour$c"
     tmux set -w -t "$np" pane-border-status top
     bash "$0" relayout "$TMUX_PANE" 2>/dev/null || true
     prompt='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
@@ -289,7 +273,7 @@ PY
     exit 0
     ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|pick-color <branch-id>|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>}" >&2
     exit 2
     ;;
 esac

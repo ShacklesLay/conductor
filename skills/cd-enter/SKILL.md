@@ -51,7 +51,7 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
   ```
 
   That single call resolves the branch id / engine / account from `$ARGUMENTS`, splits a new pane
-  off `$TMUX_PANE`, gives it an initial title + colour + stable `@cd_branch` identity, relayouts,
+  off `$TMUX_PANE`, gives it an initial title + stable `@cd_branch` identity, relayouts,
   and launches the engine with **`CD_BRANCH` set** (plus best-effort `@custom_title` metadata for
   codex, `CLAUDE_CONFIG_DIR` for a claude account) — so the branch auto-binds and receives its
   brief. It prints the new pane id.
@@ -79,7 +79,7 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
     the precondition automatically. Without the account arg the pane inherits the master's own
     `CLAUDE_CONFIG_DIR`.
   - **Engine (`claude` | `codex`, default `claude`).** Inside `spawn-branch` only the final launch
-    line differs by engine; everything else — stable pane identity metadata, colour, layout,
+    line differs by engine; everything else — stable pane identity metadata, layout,
     `CD_BRANCH` auto-bind, `.conductor/` state — is engine-agnostic, because the coordination
     substrate is the filesystem, not any agent runtime.
     Both engines receive **the same text**, produced by `scripts/branch-context.sh` (the single
@@ -122,10 +122,9 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
     title, while command preambles show `@cd_branch` alongside it for human identification.
     `find-pane` targets the stable option first and accepts branch-bearing titles only for legacy
     panes spawned before the option existed.
-  - Each branch pane gets a **deterministic accent color** (default-fg tint via
-    `select-pane -P`, derived from the branch number) — CD-001 is the same color across
-    respawns and restarts, so color works as the branch's visual identity. The master pane
-    stays default-colored: uncolored = the clean control room.
+  - Pane colour is deliberately **not** a conductor responsibility. The user's tmux lifecycle
+    hooks assign and persist pane-local colours for every pane; `cd-enter` only owns branch
+    identity (`@cd_branch`), layout, and process launch.
   - **Layout adapts to pane count** (`cd_relayout`, applied on every spawn). With **≤4 panes** it's
     the classic full-height side-by-side columns (`even-horizontal`, the Agent Teams look). Once the
     window holds **>4 panes** (≈ master + >3 branches, the `CD-E01` explainer counted if present) it

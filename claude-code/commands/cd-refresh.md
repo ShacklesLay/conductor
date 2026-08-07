@@ -107,8 +107,6 @@ B="$ARGUMENTS"; R="${CLAUDE_PLUGIN_ROOT}"
 if [ -n "$TMUX" ]; then
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "$PWD") && \
   tmux select-pane -t "$NP" -T "$B" && \
-  COL=$(bash "$R/scripts/cd-tmux.sh" pick-color "$B") && \
-  tmux select-pane -t "$NP" -P "fg=colour$COL" && \
   tmux set -w -t "$NP" pane-border-status top
   bash "$R/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
   tmux send-keys -t "$NP" "CD_BRANCH='$B' claude 'Greet in the working language of the user: you have been refreshed (a fresh session) — based on the injected brief and wip, state in 2-3 sentences where you will continue from, then wait.'" Enter
