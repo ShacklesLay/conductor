@@ -10,7 +10,7 @@ description: "Initialize Conductor in this project and bind the current session 
 
 ```bash
 D=".conductor"; mkdir -p "$D/branches" "$D/bindings" "$D/snapshots"; SID="${CODEX_THREAD_ID:-}"; PROJ="$(basename "$PWD")"
-if [ ! -f "$D/registry.json" ]; then printf '{"schema_version":1,"project":"%s","master":{"session_id":"%s","snapshot_id":null,"current_wave":1,"active_interactive_branch_limit":null},"waves":[],"branches":{},"snapshots":[]}\n' "$PROJ" "$SID" > "$D/registry.json"; else tmp="$(mktemp)"; jq --arg s "$SID" '.master.session_id=$s' "$D/registry.json" > "$tmp" && mv "$tmp" "$D/registry.json"; fi
+if [ ! -f "$D/registry.json" ]; then printf '{"schema_version":1,"project":"%s","master":{"session_id":"%s","snapshot_id":null,"current_wave":1,"active_interactive_branch_limit":null},"waves":[],"branches":{},"snapshots":[],"next_index":1}\n' "$PROJ" "$SID" > "$D/registry.json"; else tmp="$(mktemp)"; jq --arg s "$SID" '.master.session_id=$s' "$D/registry.json" > "$tmp" && mv "$tmp" "$D/registry.json"; fi
 printf '{"session_id":"%s","role":"master","branch_id":null}\n' "$SID" > "$D/bindings/$SID.json"
 [ -f "$D/master-snapshot.md" ] || printf '# Master Snapshot\n\n- Goal: <fill>\n- Constraints: <fill>\n- Current wave: 1\n' > "$D/master-snapshot.md"
 [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] && tmux set -p -t "$TMUX_PANE" @cd_branch CD-MAIN 2>/dev/null || true
