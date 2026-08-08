@@ -112,13 +112,25 @@ def ambiguous_basenames(root):
     return dupes
 
 
+def tracked_by_basename(root, base):
+    """Tracked files whose basename is `base` — used to recover a path from a bare filename."""
+    try:
+        out = subprocess.run(["git", "-C", root, "ls-files"],
+                             capture_output=True, text=True, timeout=60)
+        return [f for f in out.stdout.splitlines()
+                if f.strip() and os.path.basename(f.strip()) == base]
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
 def needles(root, raw, cap):
     """(regex, level) probes for one query path, plus expansion bookkeeping."""
     rel = norm(raw)
     probes, expanded, dropped = [], 0, 0
     ambiguous = 0
+    bare_unresolved = False
     if not rel:
-        return probes, expanded, dropped, ambiguous
+        return probes, expanded, dropped, ambiguous, bare_unresolved
 
     if is_dir_query(root, raw):
         # the directory itself, and anything under it
@@ -144,6 +156,19 @@ def needles(root, raw, cap):
             else:
                 probes.append((re.compile(rf"(?<!{_EDGE})" + re.escape(base) + rf"(?!{_EDGE})"),
                                "BASENAME"))
+        else:
+            # A BARE filename was asked about. It carries no directory, so the ancestor probes
+            # below produce nothing — and ancestor matching is the dimension that catches a branch
+            # which claimed the containing directory rather than the file. This is the exact mirror
+            # of the case directory expansion was built for (there: they wrote a bare name, we asked
+            # about a directory). Measured: asking about `metrics.jsonl` missed CD-158 entirely,
+            # while `eval_store/metrics.jsonl` surfaced it at FILE<DIR quoting the very lines that
+            # made it a conflict. Recover the path from the repo when we can.
+            for f in tracked_by_basename(root, base):
+                probes.append((re.compile(re.escape(f)), "EXACT"))
+                rel = f          # feed the ancestor loop below a real path
+            if rel == base:
+                bare_unresolved = True
 
     # ancestor directories: the record may have claimed a whole tree containing this path
     parts = rel.split("/")
@@ -151,7 +176,7 @@ def needles(root, raw, cap):
         anc = "/".join(parts[:i])
         probes.append((re.compile(re.escape(anc) + r"/(?![A-Za-z0-9_.-]*\Z)"), "FILE<DIR"))
         probes.append((re.compile(re.escape(anc) + r"/(?=\s|\*|`|$)"), "FILE<DIR"))
-    return probes, expanded, dropped, ambiguous
+    return probes, expanded, dropped, ambiguous, bare_unresolved
 
 
 def live_branches(conductor_dir):
@@ -203,7 +228,7 @@ def main(argv):
 
     probes, notes = [], []
     for raw in a.paths:
-        p, expanded, dropped, ambiguous = needles(root, raw, a.max_expand)
+        p, expanded, dropped, ambiguous, bare_unresolved = needles(root, raw, a.max_expand)
         probes.extend(p)
         if expanded:
             notes.append(
@@ -217,6 +242,12 @@ def main(argv):
                          f"bare-filename bridging is INACTIVE for this query")
         elif ambiguous:
             notes.append(f"{raw}: basename is not unique repo-wide; matched on full path only")
+        if bare_unresolved:
+            notes.append(
+                f"{raw}: BARE filename with no tracked file to resolve it — ancestor-directory "
+                f"matching is INACTIVE for this query. A branch that claimed the containing "
+                f"DIRECTORY (rather than this file) will NOT appear below. Re-run with a path "
+                f"(e.g. some/dir/{raw}) if you know where it lives.")
 
     total, branches_hit = 0, 0
     for bid, status, title in live_branches(cdir):
