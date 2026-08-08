@@ -1,25 +1,36 @@
 # Engine-neutral metadata for the `cd-branch` command (master-only).
 # No session-id dependency; both engines run the SAME preamble bash, different trigger.
 name: cd-branch
-description: "Create a Conductor branch CARD and brief (does not open a session). Master only."
+description: "Create a Conductor branch CARD and brief, or --adopt an unbound session's request into a card (does not open a session). Master only."
 
 allowed_tools: ["Bash", "Read", "Edit", "Write"]
-argument_hint: '"<title>" [--role <role>] [--wave <n>] [--depends-on CD-00X]'
+argument_hint: '"<title>" [--role <role>] [--wave <n>] [--depends-on CD-00X]  |  --adopt <request-path> [--role <r>] [--wave <n>]'
 
 codex_implicit: false
 interface:
   display_name: "Create Branch Card"
   short_description: "Create a branch card + brief."
-  default_prompt: "Use $cd-branch \"<title>\" --role <role> --wave <n> to create a conductor branch card and brief without opening a session."
+  default_prompt: "Use $cd-branch \"<title>\" --role <role> --wave <n> to create a conductor branch card and brief, or $cd-branch --adopt <request-path> to turn an unbound session's proposal into a card."
+
+# @@PLUGIN_ROOT@@ = where the plugin's scripts/ live. Same convention as cd-notify/cd-merge:
+# claude resolves ${CLAUDE_PLUGIN_ROOT}; codex reaches the SAME script via a skill-local
+# `scripts` symlink (see codex/README.md — cd-branch joined that list when id allocation
+# moved into registry.py, so an install predating this needs the link created).
+substitutions:
+  "@@PLUGIN_ROOT@@":
+    claude: "${CLAUDE_PLUGIN_ROOT}"
+    codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-branch"
 
 claude_preamble: |
-  Existing branches and waves (for picking the next id and placing the wave):
-  !`jq -r '{next_index:( ([.branches|keys[]|sub("CD-";"")|tonumber]|max // 0) + 1 ), branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /conductor-cc:cd-init first."`
+  Existing branches, waves, and any pending adoption requests:
+  !`jq -r '{branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /conductor-cc:cd-init first."; echo "--- inbox (pending adoption requests) ---"; ls -1 .conductor/inbox 2>/dev/null | sed 's/^/  /' || echo "  (none)"`
 
 codex_preamble: |
-  **Step 0 — read existing branches + waves** (to pick the next id and place the wave).
+  **Step 0 — read existing branches + waves** (to place the wave; the id comes from
+  `alloc-index` in step 2, not from this listing).
   Run and read the output:
 
   ```bash
-  jq -r '{next_index:( ([.branches|keys[]|sub("CD-";"")|tonumber]|max // 0) + 1 ), branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /conductor-cc:cd-init first."
+  jq -r '{branches:[.branches|to_entries[]|{id:.key,status:.value.status,wave:.value.execution_wave,depends_on:.value.depends_on}], waves:.waves}' .conductor/registry.json 2>/dev/null || echo "No .conductor — run /conductor-cc:cd-init first."
+  echo "--- inbox (pending adoption requests) ---"; ls -1 .conductor/inbox 2>/dev/null | sed 's/^/  /' || echo "  (none)"
   ```

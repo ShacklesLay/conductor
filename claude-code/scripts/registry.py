@@ -6,6 +6,8 @@ Used by hooks (which have ${CLAUDE_PLUGIN_ROOT}); NOT relied on by slash command
 
 Subcommands:
   render-branch-map <conductor_dir>   Re-render branch-map.md FROM registry.json.
+  alloc-index <conductor_dir>         Allocate + persist the next branch id (CD-NNN),
+                                      under an exclusive lock. Prints the id.
   validate <conductor_dir>            Exit non-zero if registry.json is malformed.
   mark-report-ready <dir> <branch>    Safely transition the current branch after
                                       its completion report exists.
@@ -26,6 +28,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 STATES = {
     "planned", "brief_ready", "active", "blocked", "completion_suggested",
@@ -193,6 +196,86 @@ def write_atomic(path, value):
         except OSError:
             pass
         raise
+
+
+def safe_max_index(reg):
+    """Highest numeric branch index, IGNORING non-numeric keys.
+
+    The inline jq this replaces (`[.branches|keys[]|sub("CD-";"")|tonumber]|max`) had no such
+    guard: one non-numeric key crashed the WHOLE expression with "Invalid numeric literal",
+    taking id allocation down with it. That is not hypothetical — on 2026-08-07 a manual
+    cd-bind fallback auto-vivified `CD-E01` into `.branches` and every /cd-branch broke until
+    the key was removed by hand. Skipping unparseable keys is the only safe read.
+    """
+    best = 0
+    for key in (reg.get("branches", {}) or {}):
+        m = re.fullmatch(r"CD-(\d+)", key)
+        if m:
+            best = max(best, int(m.group(1)))
+    return best
+
+
+def alloc_index(conductor_dir):
+    """Allocate the next branch id and persist the bump, under an exclusive lock.
+
+    Prints the allocated id (e.g. CD-160) on stdout so a command body can capture it.
+
+    WHY IT IS A SUBCOMMAND and not a line of jq in cd-branch: allocation has three concerns
+    that a read-only expression cannot cover — the non-numeric-key guard above, PERSISTING the
+    bump (`next_index` existed in the schema but nothing ever read or wrote it, so it silently
+    rotted while every caller re-derived the max), and mutual exclusion between two allocators
+    racing on the same file. Keeping all three in one place also means cd-branch's two modes
+    (author-a-brief, and --adopt) share exactly one implementation.
+    """
+    registry_path = os.path.join(conductor_dir, "registry.json")
+    lock_path = os.path.join(conductor_dir, ".next-index.lock")
+    fd = None
+    for attempt in range(50):          # ~5s ceiling; a lock held longer is a stuck process
+        try:
+            fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except FileExistsError:
+            time.sleep(0.1)
+    if fd is None:
+        print(
+            f"could not acquire {lock_path} after 5s — another allocation is stuck; "
+            f"remove the lock file if no other conductor process is running",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        try:
+            reg = load(conductor_dir)
+        except (OSError, ValueError) as e:
+            print(f"registry.json unreadable: {e}", file=sys.stderr)
+            return 1
+        branches = reg.get("branches", {}) or {}
+        nxt = reg.get("next_index")
+        if not isinstance(nxt, int) or isinstance(nxt, bool) or nxt < 1:
+            nxt = 0                                # missing/corrupt field -> derive it below
+        # Ids are chronological handles ("CD-158 is yesterday's card"), so a counter that has
+        # fallen BEHIND the branches actually on record must not be trusted even though the
+        # low ids it would hand out are unused. Without this clamp a registry carrying CD-158
+        # and a stale next_index=5 allocates CD-005 — no collision, but the ordering that makes
+        # ids readable is gone, and branch-map sorts it into the distant past.
+        nxt = max(nxt, safe_max_index(reg) + 1)
+        # Belt and braces for id shapes safe_max_index cannot see (e.g. a hand-added CD-0042).
+        while f"CD-{nxt:03d}" in branches:
+            nxt += 1
+        reg["next_index"] = nxt + 1
+        try:
+            write_atomic(registry_path, reg)
+        except OSError as e:
+            print(f"could not update registry.json: {e}", file=sys.stderr)
+            return 1
+        print(f"CD-{nxt:03d}")
+        return 0
+    finally:
+        os.close(fd)
+        try:
+            os.unlink(lock_path)
+        except OSError:
+            pass
 
 
 def registry_branch(conductor_dir, target_branch):
@@ -604,6 +687,8 @@ def main(argv):
         return render_branch_map(conductor_dir)
     if cmd == "validate":
         return validate(conductor_dir)
+    if cmd == "alloc-index":
+        return alloc_index(conductor_dir)
     if cmd == "mark-report-ready":
         if len(argv) != 4:
             print("usage: registry.py mark-report-ready <conductor_dir> <branch_id>", file=sys.stderr)

@@ -38,6 +38,36 @@ branch identity; `Stop` only checks branch checkpoint freshness; `PreToolUse` on
 actual merge-archive edit targets; `PostToolUse` only reconciles the current branch when its
 completion report exists), so installing them machine-wide is safe.
 
+### Skill-local `scripts` symlink
+
+Codex has no plugin-root env, so a skill whose body shells out to the shared helpers reaches them
+through a symlink inside its own installed skill dir:
+
+```bash
+CH="${CODEX_HOME:-$HOME/.codex}"
+for s in $(grep -l '@@PLUGIN_ROOT@@' commands-src/*.meta.yaml | xargs -n1 basename | sed 's/\.meta\.yaml//'); do
+  ln -sfn "$(pwd)/claude-code/scripts" "$CH/skills/$s/scripts"
+done
+```
+
+The list is derived, not hand-kept: it is exactly the skills whose metadata declares the
+`@@PLUGIN_ROOT@@` token. A skill that gains the token without gaining the link fails at runtime, so
+every such body must **verify its effect rather than assume it** — `cd-bind` re-reads `@cd_branch`
+after branding, `cd-merge` tests for `registry.py` before Step 0. `cd-bind` joined this list when
+pane branding was added, so an install predating that needs the link created.
+
+### Re-copy skills after changing a command
+
+`$CODEX_HOME/skills/<name>/SKILL.md` is a **copy**, not a symlink. Editing `commands-src/` and running
+`sync-commands.sh` updates the repo artifact but leaves the installed codex copy stale, silently — the
+codex-side twin of the "I changed `scripts/` and nothing happened" trap. After any `sync-commands.sh`:
+
+```bash
+CH="${CODEX_HOME:-$HOME/.codex}"
+for d in skills/*/; do n=$(basename "$d"); cmp -s "$d/SKILL.md" "$CH/skills/$n/SKILL.md" \
+  || { cp "$d/SKILL.md" "$CH/skills/$n/SKILL.md"; echo "refreshed $n"; }; done
+```
+
 Then: `/conductor-cc:cd-enter <branch-id> codex` (ChatGPT subscription by default) or
 `/conductor-cc:cd-enter <branch-id> codex api` for a custom API provider.
 

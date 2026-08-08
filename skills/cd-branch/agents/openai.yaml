@@ -1,6 +1,6 @@
 interface:
   display_name: Create Branch Card
   short_description: Create a branch card + brief.
-  default_prompt: Use $cd-branch "<title>" --role <role> --wave <n> to create a conductor branch card and brief without opening a session.
+  default_prompt: Use $cd-branch "<title>" --role <role> --wave <n> to create a conductor branch card and brief, or $cd-branch --adopt <request-path> to turn an unbound session's proposal into a card.
 policy:
   allow_implicit_invocation: false

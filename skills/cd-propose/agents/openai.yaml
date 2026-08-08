@@ -1,0 +1,6 @@
+interface:
+  display_name: Propose a Branch
+  short_description: Turn this session's design into a branch adoption request.
+  default_prompt: Use $cd-propose after designing something here, to write an adoption request for the master and hand this session a branch id.
+policy:
+  allow_implicit_invocation: true

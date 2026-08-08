@@ -28,8 +28,9 @@ case "$sub" in
     # Prints nothing on no match / off-tmux.
     #
     # Two matchers, in order:
-    #   1. the @cd_branch tmux PANE OPTION, stamped by cd-enter at spawn. This is the reliable
-    #      anchor: it is conductor's own metadata, and no agent CLI ever touches it.
+    #   1. the @cd_branch tmux PANE OPTION, stamped by `brand-pane` — which runs both at spawn
+    #      (cd-enter) and at bind (cd-bind). This is the reliable anchor: it is conductor's own
+    #      metadata, and no agent CLI ever touches it.
     #   2. legacy title match — exact id, or the decorated "[CD-NNN]…" form.
     #
     # WHY (1) EXISTS: titles are NOT engine-neutral. Claude Code rewrites a bare pane title to
@@ -50,6 +51,46 @@ case "$sub" in
         "$b"|*"[$b]"*) printf '%s|%s\n' "$pid" "$cur"; exit 0 ;;
       esac
     done < <(tmux list-panes -s -F '#{pane_id}|#{pane_current_command}|#{@cd_branch}|#{pane_title}' 2>/dev/null)
+    exit 0
+    ;;
+  brand-pane)
+    # brand-pane <branch-id> [<pane>] -> stamp conductor's IDENTITY metadata onto a pane.
+    # <pane> defaults to $TMUX_PANE (the caller's own pane) — that default is what lets cd-bind
+    # brand the session it is running in without the command body knowing any tmux syntax.
+    #
+    # WHY THIS EXISTS: @cd_branch is the anchor find-pane matches on, and find-pane is the SHARED
+    # lookup behind cd-notify, cd-broadcast, cd-refresh, cd-explainer, cd-enter's already-exists
+    # check, and cd-merge's pane retirement. Until now ONLY spawn-branch stamped it, so a session
+    # bound through cd-bind (the "discuss first, bind later" flow) was invisible to every one of
+    # them — and invisible SILENTLY: cd-notify hard-failed, cd-enter opened a second pane for a
+    # branch already running, and cd-merge printed "nothing to retire" while leaving the pane up.
+    # spawn-branch now calls this too, so the stamping has exactly ONE implementation.
+    #
+    # SCOPE IS IDENTITY/LABELLING ONLY. Two neighbours are deliberately NOT here:
+    #   * layout -> `relayout`, its own subcommand. spawn-branch calls it separately because a NEW
+    #     pane changes the window geometry; re-arranging the window under an already-working pane
+    #     (the cd-bind case) would be a disruption, not a service.
+    #   * colour -> tmux's own global hooks (after-split-window / after-new-window /
+    #     after-new-session -> tmux-pane-colors.sh assign). EVERY pane is coloured that way,
+    #     including panes conductor never created, and 49d3aa9 deliberately decoupled pane-local
+    #     colour from branch identity. Re-adding colour here would duplicate a tmux hook and
+    #     reverse that refactor.
+    b="${1:-}"; [ -n "$b" ] || { echo "brand-pane: branch id required" >&2; exit 2; }
+    pane="${2:-${TMUX_PANE:-}}"
+    { [ -n "${TMUX:-}" ] && [ -n "$pane" ]; } || exit 0   # off-tmux: silent no-op, as elsewhere here
+    root="$(_cd_proj_root)"
+    st="$(jq -r --arg x "$b" '.branches[$x].stable_title // $x' \
+          "$root/.conductor/registry.json" 2>/dev/null || echo "$b")"
+    [ -n "$st" ] || st="$b"
+    tmux set -p -t "$pane" @cd_branch "$b" 2>/dev/null || true
+    # @custom_title is stamped for EVERY engine, not just codex. Nothing in conductor reads it
+    # (targeting always goes through @cd_branch); it is purely a human label for tmux configs that
+    # render one. Codex needs it because codex overwrites pane_title with a generic cwd label — but
+    # a CLAUDE pane bound via cd-bind is in the same position, since its own title carries no
+    # branch id until the next SessionStart renames the session.
+    tmux set -p -t "$pane" @custom_title "$st" 2>/dev/null || true
+    tmux select-pane -t "$pane" -T "$b" 2>/dev/null || true
+    tmux set -w -t "$pane" pane-border-status top 2>/dev/null || true
     exit 0
     ;;
   relayout)
@@ -254,17 +295,13 @@ PY
     [ -n "$eng" ] || eng="claude"
     root="$(_cd_proj_root)"
     np="$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "$root")" || { echo "spawn-branch: split-window failed" >&2; exit 1; }
-    tmux select-pane -t "$np" -T "$b"
-    tmux set -p -t "$np" @cd_branch "$b"
-    tmux set -w -t "$np" pane-border-status top
+    # Identity stamping lives in brand-pane — the SAME call cd-bind makes, so a branch is
+    # findable whether it was spawned here or bound into an existing pane. Layout stays separate
+    # (a new pane changes the window geometry; brand-pane must not touch layout).
+    bash "$0" brand-pane "$b" "$np" 2>/dev/null || true
     bash "$0" relayout "$TMUX_PANE" 2>/dev/null || true
     prompt='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
     if [ "$eng" = "codex" ]; then
-      # Codex overwrites pane_title with a generic repo/cwd label. Keep a best-effort human label
-      # in @custom_title for tmux configs that render it, but identity/targeting always uses the
-      # @cd_branch option stamped above.
-      st="$(jq -r --arg x "$b" '.branches[$x].stable_title // $x' "$root/.conductor/registry.json" 2>/dev/null || echo "$b")"
-      tmux set -p -t "$np" @custom_title "$st"
       tmux send-keys -t "$np" "CD_BRANCH='$b'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --profile '$profile' --dangerously-bypass-hook-trust \"$prompt\"" Enter
     else
       tmux send-keys -t "$np" "CD_BRANCH='$b'${acct:+ CLAUDE_CONFIG_DIR='$acct'} claude \"$prompt\"" Enter
@@ -273,7 +310,7 @@ PY
     exit 0
     ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>}" >&2
     exit 2
     ;;
 esac
