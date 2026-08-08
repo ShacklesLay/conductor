@@ -191,7 +191,13 @@ def live_branches(conductor_dir):
 
 
 def scan(conductor_dir, branch, records, probes):
-    """Best (i.e. most trustworthy) level per matching line."""
+    """Best (i.e. most trustworthy) level per matching line, tagged with the query that hit it.
+
+    Carrying the query matters when several paths are checked in one run. Output groups by branch,
+    so without the tag a reader sees "CD-158 was hit" and cannot tell WHICH path did it — measured:
+    that is how a real diagnosis went wrong, with the hit read but its cause credited to a separate
+    grep run afterwards.
+    """
     hits = {}
     for rec in records:
         path = os.path.join(conductor_dir, "branches", branch, rec)
@@ -201,11 +207,11 @@ def scan(conductor_dir, branch, records, probes):
         except OSError:
             continue
         for n, line in enumerate(lines, 1):
-            for rx, level in probes:
+            for rx, level, query in probes:
                 if rx.search(line):
                     key = (rec, n)
                     if key not in hits or LEVEL_ORDER[level] < LEVEL_ORDER[hits[key][0]]:
-                        hits[key] = (level, line.strip())
+                        hits[key] = (level, line.strip(), query)
     return hits
 
 
@@ -229,7 +235,7 @@ def main(argv):
     probes, notes = [], []
     for raw in a.paths:
         p, expanded, dropped, ambiguous, bare_unresolved = needles(root, raw, a.max_expand)
-        probes.extend(p)
+        probes.extend((rx, lv, raw) for rx, lv in p)   # tag: which query produced it
         if expanded:
             notes.append(
                 f"{raw}: expanded {expanded} tracked file(s)"
@@ -256,10 +262,11 @@ def main(argv):
             continue
         branches_hit += 1
         print(f"\n{bid} [{status}] {title}")
-        for (rec, n), (level, text) in sorted(
+        for (rec, n), (level, text, query) in sorted(
                 hits.items(), key=lambda kv: (LEVEL_ORDER[kv[1][0]], kv[0][0], kv[0][1])):
             total += 1
-            print(f"  {level:<9} branches/{bid}/{rec}:{n}")
+            via = f"  <- {query}" if len(a.paths) > 1 else ""
+            print(f"  {level:<9} branches/{bid}/{rec}:{n}{via}")
             print(f"    {text[:200]}")
 
     print()
