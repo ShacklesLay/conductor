@@ -63,9 +63,35 @@ report-only fix has been done in ~2 minutes where the full pass took ~15, with t
 reliability, **because the premise was checked first**.
 
 Never drop "independently recompute the load-bearing assertion" to save time. In practice
-that single step is what produces nearly every real catch.
+that single step is what produces nearly every real catch. **But read §3.0 first for what
+"recompute" does and does not mean** — on data-heavy cards it has been misread as
+"re-run the branch's pipeline", which costs what the branch cost and buys almost nothing.
 
 ## 3. The techniques that actually catch things
+
+**3.0 Spend where a wrong answer is plausible.** Verification effort is not free and is not
+uniform in value. Rank candidate checks by **falsifiability per minute**: how likely is this
+claim to be wrong, and how cheaply can I find out? Two consequences:
+
+- **Recompute over the delivered artifact, not by re-running the producer.** When the product
+  is frozen and its digest is pinned (preflight does this), a full pass over *that file* is
+  the recomputation. Re-executing the upstream pipeline — rescanning the source corpus,
+  rebuilding the index, re-running the model — is required **only** when the claim itself is
+  "this artifact is what the code produces" (§3.3), or when you have concrete reason to
+  suspect the producer. Otherwise it duplicates the branch's cost to re-derive a number that
+  a `wc -l` over the pinned product already settles.
+- **Mechanical counts are the cheapest claims to check and the least likely to be wrong;
+  method claims are the opposite.** "93,678 rows" is arithmetic over a pinned file. "The
+  reverse scan is independent of the forward mapper", "the ambiguity detector actually
+  fires", "the sampler excludes same-inode", "the two implementations don't share the helper
+  that would make agreement tautological" — these are where cards actually fail, and each is
+  usually **minutes**: read the code, or construct one input that should trip it. Do these
+  first, and do them even when time is short.
+
+⚠ **Narrow is fine; silently narrow is not.** If you deliberately skip an expensive
+recomputation, say so in the verdict and say why — an unstated skip reads as coverage you
+never had. A pass that spent its time on the four checks that could plausibly fail is
+*stronger* than one that spent 40 minutes reproducing a row count.
 
 **3.1 Recompute; never accept the report's echo.** Every number you repeat in your verdict
 must be one you produced. A report's `18/18`, row count, or delta is a claim until your own
@@ -91,6 +117,10 @@ locked to that digest. Two REJECT rounds on one card were exactly this, twice.
 does not support "clean". A real defect has hidden at 0.017% of rows — ten samples of 30
 would never touch it. Only a full pass (or a digest comparison over the whole object)
 supports a whole-object claim.
+📌 **"Full pass" scopes the delivered object, not the world it came from** (§3.0): read every
+row of the pinned product — do not rescan the source corpus to re-derive it. The exception is
+a claim *about* the corpus ("no other dataset contains X"), which cannot be checked from the
+product at all; there, either pay for the scan or state plainly that the claim is unverified.
 
 **3.6 Distrust a zero-difference result until you prove the path executes.** "Old and new
 agree on all N rows" is meaningless if the changed branch never ran. First construct an
@@ -143,6 +173,7 @@ CHECKS:
 - completion criteria met: yes/no (cite)
 - artifacts exist: yes/no (cite)
 - independently recomputed: <what you ran and what it printed>
+- deliberately not recomputed: <expensive checks you skipped and why they were low-yield> / none
 - meta-counterexample: <what you disabled and how it went red> / N/A (+ why)
 - global decisions flagged: yes/no
 - invariant evidence complete: yes/no/N/A
