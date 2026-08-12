@@ -116,6 +116,54 @@ for file in \
     || fail "$file does not expose stable branch ids in the human pane list"
 done
 
+# --- sender identity (self-id) -------------------------------------------------
+# Regression guard for the 2026-08-12 incident: `${CD_BRANCH:-master}` made EVERY
+# session with CD_BRANCH unset sign as master, so an unmanaged session in the same
+# repo could send a claim carrying master's authority. Fail CLOSED: only a session
+# whose id matches .master.session_id may sign "master".
+run_self_id() { ( cd "$FIXTURE_ROOT" && env "$@" bash "$SCRIPT" self-id ); }
+
+printf '{"master":{"session_id":"SID-MASTER"},"branches":{}}\n' > "$FIXTURE_ROOT/.conductor/registry.json"
+
+got="$(run_self_id CD_BRANCH=CD-042 CLAUDE_CODE_SESSION_ID=whatever)"
+[ "$got" = "CD-042|CD-042" ] || fail "bound branch must sign as itself, got '$got'"
+
+got="$(run_self_id CD_BRANCH= CLAUDE_CODE_SESSION_ID=SID-MASTER)"
+[ "$got" = "master|master" ] || fail "registered master session must sign master, got '$got'"
+
+got="$(run_self_id CD_BRANCH= CLAUDE_CODE_SESSION_ID=SID-STRANGER)"
+case "$got" in
+  unbound\|*) : ;;
+  *) fail "an unregistered session must NOT sign as master, got '$got'" ;;
+esac
+case "${got#*|}" in
+  *master*) : ;;
+  *) fail "the unbound wire label must carry its own 非 master 口径 caveat, got '${got#*|}'" ;;
+esac
+
+# no session id at all (e.g. a codex session): still must not claim master
+got="$(run_self_id CD_BRANCH= CLAUDE_CODE_SESSION_ID=)"
+case "$got" in unbound\|*) : ;; *) fail "missing session id must fail closed, got '$got'" ;; esac
+
+# no registry to compare against: still must not claim master
+rm -f "$FIXTURE_ROOT/.conductor/registry.json"
+got="$(run_self_id CD_BRANCH= CLAUDE_CODE_SESSION_ID=SID-MASTER)"
+case "$got" in unbound\|*) : ;; *) fail "missing registry must fail closed, got '$got'" ;; esac
+
+# the command bodies must take identity from the script, never from `${CD_BRANCH:-master}`
+for file in \
+  "$REPO_ROOT/commands-src/cd-notify.meta.yaml" \
+  "$REPO_ROOT/commands-src/cd-notify.body.md" \
+  "$REPO_ROOT/claude-code/commands/cd-notify.md" \
+  "$REPO_ROOT/skills/cd-notify/SKILL.md"; do
+  if grep -Fq 'CD_BRANCH:-master' "$file"; then
+    fail "$file still defaults an unbound sender to master"
+  fi
+  grep -Fq 'self-id' "$file" || fail "$file does not resolve the sender via self-id"
+done
+grep -Fq 'SELF_LABEL' "$REPO_ROOT/claude-code/commands/cd-notify.md" \
+  || fail "cd-notify does not put the self-id label on the wire"
+
 "$REPO_ROOT/sync-commands.sh" --check >/dev/null
 
-printf 'PASS: notify pointer gate and Codex-safe injection sequence\n'
+printf 'PASS: notify pointer gate, Codex-safe injection sequence, and sender identity\n'

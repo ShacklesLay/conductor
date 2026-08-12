@@ -235,6 +235,41 @@ case "$sub" in
     [ "${#txt}" -le "${NOTIFY_PLAINTEXT_MAX:-800}" ] && exit 0
     exit 1
     ;;
+  self-id)
+    # self-id -> print "<token>|<label>" for the SENDER identity of cd-notify / cd-broadcast.
+    # token is one of:  CD-NNN (bound branch) | master (the registered control room) | unbound
+    # label is what goes on the wire; for `unbound` it carries its own warning so the caveat
+    # cannot be dropped by a caller that forgets to add it.
+    #
+    # WHY THIS EXISTS: the preambles used `${CD_BRANCH:-master}`, so EVERY session with
+    # CD_BRANCH unset signed as master — including sessions in the same repo that conductor
+    # knows nothing about. Real incident 2026-08-12 (realtime_qa): an unmanaged claude session
+    # sent a benchmark-validity claim that arrived signed "from master". In a conductor project
+    # master's word IS the decision口径, so a wrong signature is not noise — it is forged
+    # authority: the reader cannot tell the claim is unowned, and cannot trace who holds the
+    # evidence behind it. (That notify cost a follow-up branch its first step: "identify the sender".)
+    #
+    # Master is identified by SESSION ID, not by "CD_BRANCH happens to be empty": cd-init records
+    # .master.session_id in the registry, and Claude Code exports the live id as
+    # CLAUDE_CODE_SESSION_ID. We FAIL CLOSED — anything we cannot positively prove is master
+    # prints `unbound`. A codex master is therefore under-claimed; that is the safe direction,
+    # because under-claiming authority is recoverable and over-claiming it is not.
+    #
+    # Labelling, not blocking, is deliberate: the incident notify carried a genuinely valuable
+    # finding. Refusing to send would have destroyed the signal; mislabelling it destroyed the
+    # provenance. Only the provenance needed fixing.
+    if [ -n "${CD_BRANCH:-}" ]; then printf '%s|%s\n' "$CD_BRANCH" "$CD_BRANCH"; exit 0; fi
+    sid="${CLAUDE_CODE_SESSION_ID:-}"
+    reg="$(_cd_proj_root)/.conductor/registry.json"
+    if [ -n "$sid" ] && [ -f "$reg" ]; then
+      ms=$(jq -r '.master.session_id // empty' "$reg" 2>/dev/null) || ms=""
+      [ -n "$ms" ] || ms=$(python3 -c 'import json,sys
+print(json.load(open(sys.argv[1])).get("master",{}).get("session_id") or "")' "$reg" 2>/dev/null) || ms=""
+      [ -n "$ms" ] && [ "$sid" = "$ms" ] && { printf 'master|master\n'; exit 0; }
+    fi
+    printf 'unbound|unbound（未登记会话 —— 非 master 口径，勿当决策依据）\n'
+    exit 0
+    ;;
   notify-log)
     # notify-log <from> <to> <pointer> <msg...> -> append ONE event to
     # <proj-root>/.conductor/notify-log.jsonl with a REAL timestamp. Append-only,
@@ -310,7 +345,7 @@ PY
     exit 0
     ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>}" >&2
     exit 2
     ;;
 esac

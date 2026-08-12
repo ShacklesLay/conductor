@@ -9,7 +9,9 @@ description: "One-way heads-up to a LIVE branch/master session (no reply, no que
 auto-preamble; run this yourself and read the output before sending):
 
 ```bash
-echo "self: ${CD_BRANCH:-master}"
+S=$(bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-notify/scripts/cd-tmux.sh" self-id)
+echo "self: ${S%%|*}"
+echo "self-label (put THIS on the wire): ${S#*|}"
 echo "--- active branches (registry) ---"
 jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"
 echo "--- tmux panes (session-wide) ---"
@@ -80,13 +82,18 @@ Do this:
    When `PTR` is **empty** (plain-text mode), **omit the ` ｜ pointer: <PTR>` segment** entirely.
    Append the event log only after `inject-message` completes successfully:
    ```bash
-   SELF="<self from the context block above>"
+   # Identity comes from the script, NOT from your own guess: `self-id` prints "<token>|<label>".
+   # token = CD-NNN | master | unbound ; label is what goes on the wire (for `unbound` it carries
+   # its own "非 master 口径" warning, so a forgetful caller cannot strip the caveat off).
+   # Do NOT substitute a hand-written sender here — signing an unowned claim "master" is how a
+   # 2026-08-12 notify arrived carrying forged authority (see self-id's comment in cd-tmux.sh).
+   S="$(bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-notify/scripts/cd-tmux.sh" self-id)"; SELF="${S%%|*}"; SELF_LABEL="${S#*|}"
    # ── repeat this block once per LIVE target, all inside this one Bash call ──
    # PTR is the pointer from step 2, or "" in plain-text mode (notify-log stores it either way).
    # with a pointer:
-   MSG="📣 跨分支知会 from $SELF：<message> ｜ pointer: <PTR> ｜（通知非指令，自行决定是否/何时读取并行动）"
+   MSG="📣 跨分支知会 from $SELF_LABEL：<message> ｜ pointer: <PTR> ｜（通知非指令，自行决定是否/何时读取并行动）"
    # plain-text mode (PTR empty) — drop the pointer segment:
-   MSG="📣 跨分支知会 from $SELF：<message> ｜（通知非指令，自行决定是否/何时读取并行动）"
+   MSG="📣 跨分支知会 from $SELF_LABEL：<message> ｜（通知非指令，自行决定是否/何时读取并行动）"
    if bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-notify/scripts/cd-tmux.sh" inject-message "<pane-id>" "$MSG"; then
      bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-notify/scripts/cd-tmux.sh" notify-log "$SELF" "CD-B" "<PTR>" "<message>"
    else
