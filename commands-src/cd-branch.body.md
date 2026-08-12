@@ -82,8 +82,31 @@ surface it cannot see, and hand the id back.
    Move it, do not copy: the inbox is a queue, and `ls .conductor/inbox` must keep meaning "requests
    still waiting". **Only you can do this move** — a bound branch may write `branches/<own-id>/*`
    but may not delete from `.conductor/inbox/`, and once bound it cannot even edit the request it
-   wrote minutes earlier. If a design doc sits beside the request under the same slug, move it to
-   `.conductor/branches/$NEW_ID/reviews/` in the same step.
+   wrote minutes earlier.
+
+   **Then move the design in, driven by the request's `design_dir:` field** — not by eyeballing what
+   sits next to the request:
+   ```bash
+   # trailing spaces and surrounding quotes are stripped: a value that survives the LLM-written
+   # front matter with a stray space must not read as "directory missing".
+   DD="$(sed -n 's/^design_dir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' \
+         .conductor/branches/$NEW_ID/proposal.md | head -1 | sed 's/^["'"'"']//; s/["'"'"']$//')"
+   if [ -n "$DD" ] && [ -d "$DD" ]; then
+     mkdir -p ".conductor/branches/$NEW_ID/reviews"
+     mv "$DD" ".conductor/branches/$NEW_ID/reviews/" && echo "design moved: $DD"
+   elif [ -n "$DD" ]; then
+     echo "WARNING: design_dir '$DD' declared but missing — ask the proposer before creating the card"
+   fi
+   ```
+   **Do this at adopt time, not later.** The move has to happen while some command is guaranteed to
+   run; deferring it to "the branch will pull it in after binding" is the exact prose rule that has
+   already been observed to fail — across the whole history of this flow, not one branch did. Adopt
+   time is also the point that does not depend on the proposing session still being alive.
+
+   Why it matters: graduation is triggered **per branch**, at `cd-complete` and at `cd-merge`, each
+   enumerating `branches/<id>/reviews/`. The `CD-PROP` holding pen never completes and never merges,
+   so a design left there is reached by **no close-out event ever** — it neither graduates into
+   `docs/` nor dies with an archived branch. This `mv` is its only route back under an owner.
 
    Then write `.conductor/branches/$NEW_ID/brief.md` — deliberately thin, because it is about to be
    overwritten:

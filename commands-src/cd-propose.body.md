@@ -35,6 +35,7 @@ Do this:
    proposed_by: session @@SID@@
    pane: @@PANE@@
    date: <YYYY-MM-DD>
+   design_dir: <.conductor/branches/CD-PROP/reviews/<YYYY-MM-DD>-<slug>/ or empty>
    ---
 
    ## Purpose (one line)
@@ -58,10 +59,26 @@ Do this:
    it is. If it lives only in the conversation, say exactly that and **warn once** — the window
    before binding is short, but a session that dies in it loses the design. Do not block on it.
 
-   Writing a design doc into `.conductor/inbox/` alongside the request is fine — an unbound session
-   has no workspace of its own and the inbox is the closest thing — but **this command does not
-   create or copy one**, and after binding it is the branch's own call whether to pull it into
-   `branches/<id>/reviews/`.
+   **`design_dir:` is the one field that has to be machine-readable**, because two later commands
+   act on it. An unbound session has no workspace of its own, so any review doc / design HTML you
+   wrote during this discussion belongs in **`.conductor/branches/CD-PROP/reviews/<YYYY-MM-DD>-<slug>/`**
+   — one subdir per candidate, `CD-PROP` being a holding pen that is deliberately absent from
+   `registry.json`. Put that subdir path in `design_dir:`; leave the field empty **only** if the
+   design truly lives nowhere on disk. **This command does not create or move anything** — it just
+   records where the design already is. If you wrote your design somewhere else (including
+   `.conductor/inbox/` or, worst case, the master's own `CD-MAIN/reviews/`), move it to a `CD-PROP`
+   subdir first and then point `design_dir:` at it.
+
+   **Why the field exists at all.** Graduation is triggered **per branch** — at `cd-complete` and at
+   `cd-merge`, each enumerating `branches/<id>/reviews/`. `CD-PROP` and `CD-MAIN` never complete and
+   never merge, so a design doc left in either is reached by **no close-out event ever**: it neither
+   graduates into `docs/` nor dies with an archived branch, it just accumulates. (A docs-index sweep
+   may still *list* such files; being listed is not being processed.) The master's `--adopt` reads
+   `design_dir:` and moves the subdir into the new branch's `reviews/`, and `cd-bind` re-checks and
+   moves it if that did not happen — that move is the design's only route back under a close-out's
+   ownership, and it is mechanical precisely because the prose version of this rule has already been
+   observed to fail: an earlier convention said the branch "may copy" its design in after binding,
+   and across the whole flow's history not one branch did.
 
    **`pane:` is how the master reaches you back.** You are unbound, so you carry no `@cd_branch`
    and `find-pane` cannot see you — that is the same blind spot `brand-pane` exists to fix, and it
@@ -102,4 +119,5 @@ Do this:
 
 5. **Tell this session what happens next**, and that it is still unbound until then: wait for the
    master to return an id → `/conductor-cc:cd-bind CD-NNN` → **immediately** write the real
-   `brief.md` from the design (constraint 2 above) → carry on working.
+   `brief.md` from the design (constraint 2 above), and `cd-bind` will move your `design_dir:`
+   subdir into the new branch's `reviews/` → carry on working.

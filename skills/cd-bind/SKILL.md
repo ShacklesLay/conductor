@@ -22,6 +22,16 @@ else printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B"
   elif [ -z "${TMUX:-}" ]; then echo "not in tmux — no pane to brand (expected off-tmux)";
   else echo "PANE NOT BRANDED (@cd_branch='$M'). This session stays INVISIBLE to cd-notify / cd-broadcast / cd-refresh / cd-enter's already-exists check / cd-merge's pane retirement. '$R/scripts/cd-tmux.sh' is probably missing: codex resolves shared scripts through a skill-local symlink, and cd-bind only started needing one when pane branding was added. Create it (see codex/README.md), then run: bash <conductor>/claude-code/scripts/cd-tmux.sh brand-pane $B"; fi
 fi
+P=".conductor/branches/$B/proposal.md"
+if [ -f "$P" ]; then
+  DD="$(sed -n 's/^design_dir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$P" | head -1 | sed 's/^["'"'"']//; s/["'"'"']$//')"
+  if [ -n "$DD" ] && [ -d "$DD" ]; then
+    mkdir -p ".conductor/branches/$B/reviews"
+    mv "$DD" ".conductor/branches/$B/reviews/" 2>/dev/null \
+      && echo "design_dir was still in the holding pen — moved into branches/$B/reviews/ ($DD). The master's --adopt should have done this; mention it so the gap gets fixed." \
+      || echo "DESIGN NOT MOVED: '$DD' exists but the move failed — do it by hand before writing brief.md"
+  fi
+fi
 echo "--- brief ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null
 ```
 
