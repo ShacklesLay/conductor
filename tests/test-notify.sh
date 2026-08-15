@@ -71,7 +71,12 @@ printf '%s\n' \
   '#!/usr/bin/env bash' \
   'printf "%s\n" "$*" >> "$TMUX_CALL_LOG"' \
   'case "${1:-}" in' \
-  '  display-message) printf "%s\n" "${MOCK_CURSOR_Y-0}" ;;' \
+  '  display-message)' \
+  '    case "$*" in' \
+  '      *cursor_y*)     printf "%s\n" "${MOCK_CURSOR_Y-0}" ;;' \
+  '      *pane_in_mode*) printf "%s\n" "${MOCK_IN_MODE-0}" ;;' \
+  '      *)              printf "\n" ;;' \
+  '    esac ;;' \
   '  list-panes)      cat "$MOCK_DIR/panes" 2>/dev/null ;;' \
   '  capture-pane)' \
   '    n=$(( $(cat "$MOCK_DIR/n" 2>/dev/null || echo 0) + 1 )); printf "%s" "$n" > "$MOCK_DIR/n"' \
@@ -100,15 +105,17 @@ printf '❯ \n' > "$MOCK_DIR/screen.last"
 run_inject env >/dev/null || fail "inject-message failed against a composer that cleared"
 expected_calls="$FIXTURE_ROOT/expected-tmux-calls.log"
 printf '%s\n' \
+  'display-message -p -t %7 #{pane_in_mode}' \
   'display-message -p -t %7 #{cursor_y}' \
-  'capture-pane -t %7 -p' \
+  'capture-pane -e -t %7 -p' \
   'send-keys -l -t %7 message with Enter and spaces' \
   'send-keys -t %7 Enter' \
   'capture-pane -t %7 -p' \
   'send-keys -t %7 Enter' \
   'capture-pane -t %7 -p' \
+  'display-message -p -t %7 #{pane_in_mode}' \
   'display-message -p -t %7 #{cursor_y}' \
-  'capture-pane -t %7 -p' \
+  'capture-pane -e -t %7 -p' \
   > "$expected_calls"
 cmp "$expected_calls" "$TMUX_CALL_LOG" \
   || fail "inject-message no longer pre-flights, or dropped the double-Enter/capture sequence"
@@ -145,6 +152,47 @@ reset_mock
 printf '❯ 没提交的中文\n' > "$MOCK_DIR/screen.last"
 rc="$(rc_of run_inject env CD_TMUX_LOCALE=C)"
 [ "$rc" -eq 6 ] || fail "a non-UTF-8 locale must fail closed, got $rc"
+
+# (6) tmux copy-mode: scrolling a pane back leaves cursor_y and capture-pane answering
+#     normally about the SCROLLED view, so the composer reads "clear" — while every keystroke
+#     goes to copy-mode's key table and reaches the agent never. Measured on a live pane:
+#     DELIVERED, exit 0, zero occurrences in the receiver's scrollback. `pane_in_mode` is the
+#     only honest signal, and it must be consulted BEFORE anything is sent.
+reset_mock
+# A screen every other check calls EMPTY, so pane_in_mode is the only thing that can refuse it.
+printf '❯ \n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_inject env MOCK_IN_MODE=1)"
+[ "$rc" -eq 7 ] || fail "a pane in tmux copy-mode must exit 7, got $rc"
+refute 'send-keys' "$TMUX_CALL_LOG" \
+  "inject-message sent keystrokes to a pane in copy-mode — copy-mode eats them, the agent gets nothing"
+reset_mock; printf '❯ \n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_inject env MOCK_IN_MODE=0)"
+[ "$rc" -eq 0 ] || fail "the same screen out of copy-mode must deliver — the mode flag is the only difference, got $rc"
+
+# (7) ghost text: Claude Code renders a SUGGESTED next instruction inside the composer, dimmed
+#     and never accepted. A plain capture cannot tell it from typed text, so the pane reads
+#     "holding" and delivery is refused forever — a false RED that silences the channel while
+#     looking like correct caution (measured on 7 live panes at once, branch panes included).
+#     `capture-pane -e` keeps the SGR: ghost sits inside a dim (SGR 2) span, typed text does not.
+reset_mock
+printf '\033[39m❯ \302\240\033[2m给 ai-club-a9 发条消息试试\033[0m\033[39m\033[49m\n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_inject env)"
+[ "$rc" -eq 0 ] || fail "a composer holding only ghost suggestion text must count as empty, got rc=$rc"
+
+# (8) …but ghost text must not become a blanket excuse: real input alongside it still blocks.
+reset_mock
+printf '\033[39m❯ \302\240真手输的字\033[2m 建议尾巴\033[0m\033[39m\n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_inject env)"
+[ "$rc" -eq 7 ] || fail "typed text next to ghost text must still block the send, got rc=$rc"
+
+# (9) `38;5;2` is COLOUR INDEX 2, not the dim attribute. A parser that just scans the parameter
+#     list for a "2" would read the prompt's own colour as dimness and blank the entire line —
+#     turning every held message into "delivered", which is the exact failure this file exists
+#     to prevent. Real input painted in that colour must still register.
+reset_mock
+printf '\033[38;5;2m❯ 真手输的字\033[0m\n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_inject env)"
+[ "$rc" -eq 7 ] || fail "SGR 38;5;2 (colour index 2) was mistaken for the dim attribute, got rc=$rc"
 
 # --- deliver: one branch id in, one verdict out -------------------------------
 run_deliver() { # run_deliver <branch> <extra-env…>
@@ -195,6 +243,11 @@ for file in \
     || fail "$file no longer documents the mandatory second bare Enter"
   grep -Fq 'is not a successful' "$file" \
     || fail "$file does not forbid summarising a partially-failed batch as done"
+  # Free text must never be interpolated into a double-quoted shell string: the caller's shell
+  # command-substitutes backticks and expands $ BEFORE deliver sees the message, so it arrives
+  # hollowed out and every downstream check confirms the mangled text as delivered.
+  grep -Fq "<<'CD_MSG'" "$file" \
+    || fail "$file does not build the message with a quoted heredoc"
 done
 
 # Nothing may hand a raw pane id to inject-message from a command body any more: the pane id is

@@ -39,28 +39,98 @@ _cd_proj_root() {
 #     modes already seen, so the next one goes back to passing silently;
 #   - asking "is the message text on screen" — a SUBMITTED message is on screen too
 #     (claude renders sent history behind the same `❯` prefix), so it cannot discriminate.
+#
+# TWO THINGS THE CURSOR LINE ALONE CANNOT TELL YOU, both measured on live panes:
+#   - tmux COPY-MODE. Scrolling a pane back (prefix + `[`, the normal way to copy text out of
+#     an agent pane) leaves cursor_y and capture-pane answering perfectly normally — about the
+#     scrolled view. The composer reads "clear" while every keystroke sent goes to copy-mode's
+#     own key table and reaches the agent never. Measured: DELIVERED, exit 0, zero occurrences
+#     of the message in the receiver's scrollback. `pane_in_mode` is the only honest signal.
+#   - GHOST TEXT. Claude Code renders a suggested next instruction inside the composer, dimmed
+#     and unaccepted; a plain capture cannot tell it from something a human typed, so the pane
+#     reads "holding" and delivery is refused forever. Measured on 7 live panes at once,
+#     branch panes included — a false RED that silences the whole channel while looking like
+#     correct caution. The distinction only survives with `capture-pane -e`: ghost text sits
+#     inside an SGR 2 (dim) span, typed text never does.
 _cd_strip_prompt() {
   # stdin -> the line with its leading prompt glyph / whitespace / punctuation removed
   LC_ALL="${CD_TMUX_LOCALE:-C.UTF-8}" sed -E 's/^[[:space:]]*//; s/^[^[:alnum:]]*//; s/[[:space:]]*$//'
 }
 
-_cd_strip_usable() {
-  # The strip above is only correct in a UTF-8 locale: under LC_ALL=C, [[:alnum:]] is
-  # ASCII-only, so a composer holding CJK strips to empty and a HELD message reads as
-  # delivered — precisely the silent success this code exists to kill. Probe, never assume.
-  [ "$(printf '%s' '❯ 通知' | _cd_strip_prompt)" = "通知" ]
+_cd_visible_text() {
+  # stdin: ONE `capture-pane -e` line -> stdout: only what a human actually typed.
+  # Drops every character printed while SGR 2 (dim) is in effect, then removes the escape
+  # sequences themselves. Parsing the parameters properly is load-bearing, not pedantry:
+  # `38;5;2` is *colour index 2*, and a scan that merely looks for a "2" among the parameters
+  # would read the prompt's own colour as dimness and silently blank the whole line.
+  python3 -c '
+import sys
+data = sys.stdin.read()
+out, dim, i, n = [], False, 0, len(data)
+while i < n:
+    c = data[i]
+    if c == "\x1b" and i + 1 < n and data[i+1] == "[":
+        j = i + 2
+        while j < n and not ("\x40" <= data[j] <= "\x7e"):
+            j += 1
+        if j >= n:
+            break
+        if data[j] == "m":
+            p = data[i+2:j].split(";")
+            k = 0
+            while k < len(p):
+                v = int(p[k]) if p[k].isdigit() else 0
+                if v in (38, 48, 58):
+                    nxt = p[k+1] if k + 1 < len(p) else ""
+                    k += 3 if nxt == "5" else 5 if nxt == "2" else 1
+                elif v == 2:
+                    dim = True; k += 1
+                elif v in (0, 22):
+                    dim = False; k += 1
+                else:
+                    k += 1
+        i = j + 1
+        continue
+    if c == "\x1b":
+        i += 1
+        continue
+    if not dim:
+        out.append(c)
+    i += 1
+sys.stdout.write("".join(out))
+' 2>/dev/null
+}
+
+_cd_reader_usable() {
+  # Probe both halves of the read instead of assuming them, with one sample that fails loudly
+  # if either breaks: a dim ghost suggestion that must disappear, and CJK that must survive.
+  # The sed strip is only correct in a UTF-8 locale (under LC_ALL=C, [[:alnum:]] is ASCII-only,
+  # so a composer full of Chinese strips to empty and a HELD message reads as delivered), and
+  # without python3 the dim span cannot be removed at all.
+  command -v python3 >/dev/null 2>&1 || return 1
+  [ "$(printf '\033[38;5;246m❯ \033[2m建议文本\033[0m 真实文字' | _cd_visible_text | _cd_strip_prompt)" = "真实文字" ]
 }
 
 _cd_composer_state() {
   # _cd_composer_state <pane> -> prints "clear" | "holding"; exit 2 = cannot be read.
   # Callers MUST treat exit 2 as "not delivered": an unverifiable send is indistinguishable
   # from a failed one, and guessing "probably fine" is how this whole class of bug survives.
-  local pane="$1" cy line
-  _cd_strip_usable || return 2
+  local pane="$1" cy line mode
+  _cd_reader_usable || return 2
+  mode="$(tmux display-message -p -t "$pane" '#{pane_in_mode}' 2>/dev/null)" || return 2
+  case "$mode" in ''|*[!0-9]*) return 2 ;; esac
+  # In a mode (copy-mode, view-mode, …) the pane is not accepting input at all, so nothing may
+  # be sent — and the screen it shows is the scrolled view, not the composer, so the rest of
+  # this function would be reading the wrong thing anyway.
+  [ "$mode" != "0" ] && { printf 'holding\n'; return 0; }
   cy="$(tmux display-message -p -t "$pane" '#{cursor_y}' 2>/dev/null)" || return 2
   case "$cy" in ''|*[!0-9]*) return 2 ;; esac
-  line="$(tmux capture-pane -t "$pane" -p 2>/dev/null | sed -n "$((cy + 1))p")" || return 2
-  if [ -z "$(printf '%s' "$line" | _cd_strip_prompt)" ]; then printf 'clear\n'; else printf 'holding\n'; fi
+  line="$(tmux capture-pane -e -t "$pane" -p 2>/dev/null | sed -n "$((cy + 1))p")" || return 2
+  if [ -z "$(printf '%s' "$line" | _cd_visible_text | _cd_strip_prompt)" ]; then
+    printf 'clear\n'
+  else
+    printf 'holding\n'
+  fi
 }
 
 sub="${1:-}"; [ "$#" -gt 0 ] && shift
@@ -374,7 +444,8 @@ PY
       exit 6
     }
     if [ "$pre" = "holding" ]; then
-      printf 'inject-message: %s is not at an empty composer (dialog open, or text already typed there) — NOTHING WAS SENT\n' "$pane" >&2
+      why="$(tmux display-message -p -t "$pane" '#{?pane_in_mode,tmux #{pane_mode} — the pane is scrolled back and is not accepting input,a dialog is open or text is already typed there}' 2>/dev/null)"
+      printf 'inject-message: %s is not at an empty composer (%s) — NOTHING WAS SENT\n' "$pane" "${why:-not accepting input}" >&2
       tmux capture-pane -t "$pane" -p | tail -n "$lines" >&2
       exit 7
     fi
@@ -472,7 +543,7 @@ PY
     printf '%s\n' "$out"
     case "$rc" in
       0) ;;
-      7) printf 'NOT-DELIVERED %s: pane %s is not at an empty composer (dialog open, or text already typed there) —— 一个字都没发出去，先把那个 pane 处理干净再重发\n' "$b" "$pane" >&2; exit 7 ;;
+      7) printf 'NOT-DELIVERED %s: pane %s is not at an empty composer (对话框开着 / 有人留了半截文本 / pane 停在 tmux copy-mode 滚屏里) —— 一个字都没发出去，先把那个 pane 处理干净再重发\n' "$b" "$pane" >&2; exit 7 ;;
       6) printf 'NOT-DELIVERED %s: pane %s could not be read back —— 投递无法验证，按未送达处理\n' "$b" "$pane" >&2; exit 6 ;;
       *) printf 'NOT-DELIVERED %s: reached pane %s but the composer never cleared (inject-message exit %s) —— 消息滞留在输入框，未提交\n' "$b" "$pane" "$rc" >&2; exit "$rc" ;;
     esac

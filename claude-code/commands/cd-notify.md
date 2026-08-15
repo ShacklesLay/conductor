@@ -64,15 +64,30 @@ Do this:
    # Do NOT substitute a hand-written sender here — signing an unowned claim "master" is how a
    # 2026-08-12 notify arrived carrying forged authority (see self-id's comment in cd-tmux.sh).
    S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" self-id)"; SELF="${S%%|*}"; SELF_LABEL="${S#*|}"
+   # NEVER put the free-text message straight into "…". Inside double quotes your shell runs
+   # anything in backticks and expands anything after $ BEFORE deliver ever sees the string, so a
+   # message mentioning `git status` or a $VAR arrives hollowed out — and every check downstream,
+   # composer verification included, then confirms that the mangled text was delivered. Delivered
+   # is not the same as delivered intact, and nothing after this line can tell the difference.
+   # Use a QUOTED heredoc; the quoted delimiter disables all expansion, so the text needs no
+   # escaping whatsoever. ⚠ The closing CD_MSG must sit at the VERY START of its line — drop this
+   # snippet's leading indentation when you run it, or bash reads to EOF and says so loudly.
+   BODY="$(cat <<'CD_MSG'
+   <the message text, verbatim — backticks, $, quotes and newlines are all safe here>
+   CD_MSG
+   )"
+   # For a message with awkward quoting, write it to a file with the Write tool instead and use
+   # BODY="$(cat <that file>)" — then the text never passes through shell quoting at all.
    # ── repeat this block once per target, all inside this one Bash call ──
    # PTR is the pointer from step 2, or "" in plain-text mode (notify-log stores it either way).
+   # Only the fixed frame is interpolated; $BODY expands once and is not re-evaluated.
    # with a pointer:
-   MSG="📣 跨分支知会 from $SELF_LABEL：<message> ｜ pointer: <PTR> ｜（通知非指令，自行决定是否/何时读取并行动）"
+   MSG="📣 跨分支知会 from $SELF_LABEL：$BODY ｜ pointer: $PTR ｜（通知非指令，自行决定是否/何时读取并行动）"
    # plain-text mode (PTR empty) — drop the pointer segment:
-   MSG="📣 跨分支知会 from $SELF_LABEL：<message> ｜（通知非指令，自行决定是否/何时读取并行动）"
+   MSG="📣 跨分支知会 from $SELF_LABEL：$BODY ｜（通知非指令，自行决定是否/何时读取并行动）"
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" deliver "CD-B" "$MSG"; RC=$?
    if [ "$RC" -eq 0 ]; then
-     bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" notify-log "$SELF" "CD-B" "<PTR>" "<message>"
+     bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" notify-log "$SELF" "CD-B" "$PTR" "$BODY"
    fi
    printf 'CD-B rc=%s\n' "$RC"
    ```

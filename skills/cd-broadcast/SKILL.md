@@ -35,8 +35,18 @@ Do this:
    `inject-message` — literal text, delay, first Enter, capture, **mandatory second bare Enter**,
    capture — and reads the target's screen back, retrying bare Enters until the composer clears.
 
+   ⚠ Build `MSG` with a **quoted heredoc**, never `MSG="<message>"`. Inside double quotes the
+   shell runs anything in backticks and expands anything after `$` before `deliver` sees it, so a
+   message mentioning `` `git status` `` arrives hollowed out — and the delivery check then
+   confirms the mangled text as delivered. The closing delimiter must sit at the very start of
+   its line (drop this snippet's indentation when you run it).
+
    ```bash
-   MSG="<message>"; for B in CD-AAA CD-BBB …; do
+   MSG="$(cat <<'CD_MSG'
+   <the message text, verbatim — backticks, $, quotes are all safe here>
+   CD_MSG
+   )"
+   for B in CD-AAA CD-BBB …; do
      bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-broadcast/scripts/cd-tmux.sh" deliver "$B" "$MSG"; printf '%s rc=%s\n' "$B" "$?"
    done
    ```
