@@ -20,6 +20,49 @@ _cd_proj_root() {
   git rev-parse --show-toplevel 2>/dev/null || pwd
 }
 
+# --- delivery verification ----------------------------------------------------
+# WHY: `tmux send-keys` returns 0 whenever *tmux* accepted the keystrokes. It says
+# nothing about whether the target TUI SUBMITTED them, and the gap is real: with the
+# Enter landing inside the TUI's paste-ingest window the text stays in the composer
+# while every exit code on the path still reads 0. The only honest evidence is the
+# target pane's own screen, so read it.
+#
+# THE CRITERION IS DELIBERATELY ENGINE-NEUTRAL. tmux reports the pane's cursor
+# position, and every TUI parks its cursor on the input caret. Take the line the
+# cursor sits on, strip the leading run of whitespace and symbols (the prompt glyph,
+# whatever it happens to be), and ask whether anything is left: empty = the composer
+# submitted and cleared, non-empty = it is still holding text. Three tempting
+# alternatives are wrong here:
+#   - matching a prompt-glyph table (`❯`, codex's, …) — codex's glyph is not testable
+#     from a claude pane, and a wrong table turns every codex notify into a false red;
+#   - matching known stuck strings ("paste again to expand") — covers only the failure
+#     modes already seen, so the next one goes back to passing silently;
+#   - asking "is the message text on screen" — a SUBMITTED message is on screen too
+#     (claude renders sent history behind the same `❯` prefix), so it cannot discriminate.
+_cd_strip_prompt() {
+  # stdin -> the line with its leading prompt glyph / whitespace / punctuation removed
+  LC_ALL="${CD_TMUX_LOCALE:-C.UTF-8}" sed -E 's/^[[:space:]]*//; s/^[^[:alnum:]]*//; s/[[:space:]]*$//'
+}
+
+_cd_strip_usable() {
+  # The strip above is only correct in a UTF-8 locale: under LC_ALL=C, [[:alnum:]] is
+  # ASCII-only, so a composer holding CJK strips to empty and a HELD message reads as
+  # delivered — precisely the silent success this code exists to kill. Probe, never assume.
+  [ "$(printf '%s' '❯ 通知' | _cd_strip_prompt)" = "通知" ]
+}
+
+_cd_composer_state() {
+  # _cd_composer_state <pane> -> prints "clear" | "holding"; exit 2 = cannot be read.
+  # Callers MUST treat exit 2 as "not delivered": an unverifiable send is indistinguishable
+  # from a failed one, and guessing "probably fine" is how this whole class of bug survives.
+  local pane="$1" cy line
+  _cd_strip_usable || return 2
+  cy="$(tmux display-message -p -t "$pane" '#{cursor_y}' 2>/dev/null)" || return 2
+  case "$cy" in ''|*[!0-9]*) return 2 ;; esac
+  line="$(tmux capture-pane -t "$pane" -p 2>/dev/null | sed -n "$((cy + 1))p")" || return 2
+  if [ -z "$(printf '%s' "$line" | _cd_strip_prompt)" ]; then printf 'clear\n'; else printf 'holding\n'; fi
+}
+
 sub="${1:-}"; [ "$#" -gt 0 ] && shift
 
 case "$sub" in
@@ -300,11 +343,41 @@ PY
     # from tmux. A second bare Enter is a no-op when the composer is already empty, so the
     # engine-neutral sequence is safer than guessing from pane_current_command. Keeping it
     # here prevents cd-notify/cd-broadcast callers from silently omitting the recovery step.
+    #
+    # The two captures used to be the WHOLE story: they were printed for a human (or a model)
+    # to eyeball, and this subcommand exited 0 either way. That put the delivery verdict in
+    # prose rather than in an exit code, so "the text is still sitting in the composer" and
+    # "the target read it" were reported identically. Reproduced CD-171 2026-08-15: shrinking
+    # the submit delay puts the Enter inside the paste window and leaves a 664-character
+    # message parked in a claude composer — old exit code, 0. Now the composer state is read
+    # back (_cd_composer_state), bare Enters are retried a bounded number of times, and a
+    # composer that never clears is a NON-ZERO exit. The captures stay: they are the evidence
+    # a reader needs when it does go wrong, they are just no longer the verdict.
     pane="${1:-}"; [ -n "$pane" ] || { echo "inject-message: pane id required" >&2; exit 2; }
     [ "$#" -gt 0 ] && shift
     msg="$*"
     delay="${CD_TMUX_SUBMIT_DELAY:-0.3}"
     lines="${CD_TMUX_CAPTURE_LINES:-12}"
+    retries="${CD_TMUX_ENTER_RETRIES:-3}"
+    retry_delay="${CD_TMUX_RETRY_DELAY:-0.6}"
+    # PRE-FLIGHT: only ever type into a pane that is sitting at an EMPTY composer.
+    # A live agent is not always ready to be typed at, and the failure is not merely a lost
+    # message. Measured CD-171: injecting into a claude pane parked on the folder-trust prompt
+    # fed the text to the DIALOG — the keystrokes answered a security question on the operator's
+    # behalf, the message went nowhere, and the post-send check then saw the freshly opened empty
+    # composer and called it delivered. Same shape for a half-typed line a human left behind: the
+    # notify would be concatenated onto it and both submitted as one garbled turn. The gate that
+    # reads the composer afterwards can also read it BEFORE, and refusing here costs nothing but
+    # a loud, accurate failure.
+    pre="$(_cd_composer_state "$pane")" || {
+      printf 'inject-message: cannot read %s (cursor/locale unreadable) — nothing sent\n' "$pane" >&2
+      exit 6
+    }
+    if [ "$pre" = "holding" ]; then
+      printf 'inject-message: %s is not at an empty composer (dialog open, or text already typed there) — NOTHING WAS SENT\n' "$pane" >&2
+      tmux capture-pane -t "$pane" -p | tail -n "$lines" >&2
+      exit 7
+    fi
     tmux send-keys -l -t "$pane" "$msg" || exit 1
     sleep "$delay"
     tmux send-keys -t "$pane" Enter || exit 1
@@ -315,6 +388,95 @@ PY
     sleep "$delay"
     printf 'capture after mandatory second Enter (%s):\n' "$pane"
     tmux capture-pane -t "$pane" -p | tail -n "$lines" || exit 1
+    # Let the TUI settle before the first verdict. CD_TMUX_SUBMIT_DELAY is a *pacing* knob and
+    # callers shrink it; reading the composer that soon catches Enters that are merely still in
+    # flight and reports them as stuck. Measured CD-171: at a 0.001s pacing delay the composer
+    # reads "holding" immediately after the second Enter and "clear" 0.6s later, with no extra
+    # keystroke in between. Without this wait the retry count is noise and CD_TMUX_ENTER_RETRIES=0
+    # would produce false failures.
+    sleep "${CD_TMUX_VERIFY_SETTLE:-0.6}"
+    state="$(_cd_composer_state "$pane")" || {
+      printf 'inject-message: cannot read %s (cursor/locale unreadable) — delivery UNVERIFIED, treat as NOT delivered\n' "$pane" >&2
+      exit 6
+    }
+    n=0
+    while [ "$state" = "holding" ] && [ "$n" -lt "$retries" ]; do
+      n=$((n + 1))
+      sleep "$retry_delay"
+      tmux send-keys -t "$pane" Enter || exit 1
+      sleep "$delay"
+      state="$(_cd_composer_state "$pane")" || {
+        printf 'inject-message: cannot read %s (cursor/locale unreadable) — delivery UNVERIFIED, treat as NOT delivered\n' "$pane" >&2
+        exit 6
+      }
+    done
+    if [ "$state" = "holding" ]; then
+      printf 'inject-message: %s STILL holds the text in its composer after %s recovery Enter(s) — NOT delivered\n' "$pane" "$retries" >&2
+      tmux capture-pane -t "$pane" -p | tail -n "$lines" >&2
+      exit 5
+    fi
+    printf 'composer verified clear (%s) after %s recovery Enter(s) — submitted\n' "$pane" "$n"
+    exit 0
+    ;;
+
+  composer-state)
+    # composer-state <pane-id> -> prints "clear" | "holding"; exit 2 when the pane's cursor or
+    # the locale cannot be read. Exists so the delivery gate is DIRECTLY testable: a check that
+    # never fires is indistinguishable from one that cannot fire, and the only way to tell them
+    # apart is to hand it a composer that really is holding text and watch it say so
+    # (INVARIANTS [工具/校验]). inject-message calls the same helper.
+    pane="${1:-}"; [ -n "$pane" ] || { echo "composer-state: pane id required" >&2; exit 2; }
+    _cd_composer_state "$pane" || { echo "composer-state: cannot read $pane (cursor or locale unreadable)" >&2; exit 2; }
+    exit 0
+    ;;
+
+  deliver)
+    # deliver <branch-id|master> <text...> -> resolve that branch's pane, prove it is a live
+    # agent, inject, and verify the composer submitted. Exit 0 ONLY on verified delivery.
+    #
+    # WHY THIS EXISTS (CD-171): delivery used to be ASSEMBLED BY THE CALLER — find-pane, then a
+    # liveness judgement, then inject-message — with each step's failure handling described in
+    # prose in the command body. `find-pane` reports "no such branch" as exit 0 plus an empty
+    # string, so the only failure signal in the chain was something the caller had to remember
+    # to look at. A caller that skips one check reports `sent ✅` for a message nobody received.
+    # That is not hypothetical: on 2026-08-15 a dispatch to a branch with no live agent was
+    # written up as delivered inside a merge-record, which finalize-merge then froze into an
+    # immutable archive — the archive now contains a sentence that was never true. Taking a
+    # BRANCH ID (not a pane id) and collapsing the whole chain into one verdict makes the
+    # skipped-step failure structurally unavailable instead of merely discouraged.
+    b="${1:-}"; [ -n "$b" ] || { echo "deliver: branch id required (usage: deliver <CD-NNN|master> <text…>)" >&2; exit 2; }
+    shift
+    msg="$*"; [ -n "$msg" ] || { echo "deliver: message required" >&2; exit 2; }
+    line="$(bash "$0" find-pane "$b")"
+    pane="${line%%|*}"; cur="${line##*|}"
+    if [ -z "$line" ] || [ -z "$pane" ]; then
+      printf 'NOT-DELIVERED %s: no pane tagged for this branch in the current tmux session —— 目标无 live session，消息未送达\n' "$b" >&2
+      exit 3
+    fi
+    # A branch pane is a SHELL that launched the agent (see spawn-branch), so when the agent
+    # exits the pane survives and keeps its @cd_branch stamp: find-pane still resolves it, and
+    # injecting there types the notify at a bash prompt, which runs it as a command and drops
+    # it. The stamp outliving the process is exactly how a dead branch keeps looking reachable.
+    # The allowlist is the process name a live agent pane reports (claude / its node launcher /
+    # codex). CD_TMUX_AGENT_COMMANDS widens it for an unusual launcher — e.g. starting claude by
+    # its version-pinned binary path makes tmux report "2.1.233" — so an odd setup costs a
+    # loud false failure and an env var, never a silent one. The failure text names both the
+    # command it saw and the list it checked, so a false red is distinguishable from a dead branch.
+    agent_cmds="${CD_TMUX_AGENT_COMMANDS:-claude node codex}"
+    ok=0; for a in $agent_cmds; do [ "$cur" = "$a" ] && { ok=1; break; }; done
+    if [ "$ok" -ne 1 ]; then
+      printf 'NOT-DELIVERED %s: pane %s is running %s, which is not in the agent list (%s) —— 分支的 agent 已退出、只剩 shell（@cd_branch 标记比进程活得久），消息未送达。若这是启动方式特殊导致的误判，设 CD_TMUX_AGENT_COMMANDS 覆盖\n' "$b" "$pane" "$cur" "$agent_cmds" >&2
+      exit 4
+    fi
+    out="$(bash "$0" inject-message "$pane" "$msg" 2>&1)"; rc=$?
+    printf '%s\n' "$out"
+    case "$rc" in
+      0) ;;
+      7) printf 'NOT-DELIVERED %s: pane %s is not at an empty composer (dialog open, or text already typed there) —— 一个字都没发出去，先把那个 pane 处理干净再重发\n' "$b" "$pane" >&2; exit 7 ;;
+      6) printf 'NOT-DELIVERED %s: pane %s could not be read back —— 投递无法验证，按未送达处理\n' "$b" "$pane" >&2; exit 6 ;;
+      *) printf 'NOT-DELIVERED %s: reached pane %s but the composer never cleared (inject-message exit %s) —— 消息滞留在输入框，未提交\n' "$b" "$pane" "$rc" >&2; exit "$rc" ;;
+    esac
+    printf 'DELIVERED %s %s\n' "$b" "$pane"
     exit 0
     ;;
   spawn-branch)
@@ -339,13 +501,23 @@ PY
     if [ "$eng" = "codex" ]; then
       tmux send-keys -t "$np" "CD_BRANCH='$b'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --profile '$profile' --dangerously-bypass-hook-trust \"$prompt\"" Enter
     else
-      tmux send-keys -t "$np" "CD_BRANCH='$b'${acct:+ CLAUDE_CONFIG_DIR='$acct'} claude \"$prompt\"" Enter
+      # Name the session on the command line as well as through the SessionStart hook's
+      # sessionTitle. The hook path still sets the terminal/UI title, but as of 2026-08-15 it
+      # no longer reaches the session registry that `claude agents --json` and /resume read, so
+      # a branch pane shows up there under a cwd-derived name like "realtime-qa-79". `-n` is a
+      # documented CLI flag rather than a hook output field, which is the more stable of the two
+      # surfaces to depend on; running both means one failing leaves the other standing.
+      # Cosmetic only — conductor locates panes by the @cd_branch pane option, never by name.
+      title="$(jq -r --arg b "$b" '.branches[$b].stable_title // empty' "$root/.conductor/registry.json" 2>/dev/null || true)"
+      [ -n "$title" ] || title="[$b] branch"
+      title="${title//\'/\'\\\'\'}"   # survive a single quote inside the title
+      tmux send-keys -t "$np" "CD_BRANCH='$b'${acct:+ CLAUDE_CONFIG_DIR='$acct'} claude -n '$title' \"$prompt\"" Enter
     fi
     printf '%s\n' "$np"
     exit 0
     ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>|composer-state <pane-id>|deliver <branch-id> <text>}" >&2
     exit 2
     ;;
 esac

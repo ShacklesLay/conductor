@@ -7,34 +7,33 @@ Confirm outcomes through files (e.g. completion-reports appearing), not through 
 Do this:
 
 1. Resolve targets: the explicitly listed `CD-NNN` ids, or every `active` branch for
-   `--all-active`. A target is sendable only if `find-pane` resolves a live pane. It matches the
-   stable `@cd_branch` pane option first (required for Codex, whose title is generic) and legacy
-   branch-bearing titles second. To resolve a branch id to its pane id, use
-   `bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" find-pane CD-NNN` — it prints
-   `<pane-id>|<pane_current_command>`. **Do NOT hand-roll an `awk '$2==…'` matcher** in this
-   command body — slash-command `$1/$2` substitution clobbers awk field refs.
-2. **Safety check each pane before sending** — only send if it is actually running an agent
-   session (`pane_current_command` is `claude`, `node`, or `codex`). If it shows a bare shell
-   (`bash`/`zsh`), the branch exited: sending would execute the text **as a shell command** —
-   skip it and report instead.
-3. Send to each target **by pane id** (from `find-pane`), never by index or the active pane.
-   Do ALL targets in **ONE Bash call** (every extra tool call round-trips the whole master
-   context). Use `inject-message`; it sends literal text, delays, sends the first Enter,
-   captures the pane, then **always sends a second bare Enter and captures again**. Codex can
-   absorb the first Enter as a pasted newline; the mandatory second Enter is a no-op when the
-   composer is already empty:
+   `--all-active`. Resolution, the liveness check and the delivery check all live in `deliver`,
+   which takes a **branch id — never a pane id**. Underneath it still matches the stable
+   `@cd_branch` pane option first (required for Codex, whose title is generic) and legacy
+   branch-bearing titles second, via `find-pane`. **Do NOT hand-roll an `awk '$2==…'` matcher**
+   in this command body — slash-command `$1/$2` substitution clobbers awk field refs.
+2. Send to each target with `deliver`, ALL targets in **ONE Bash call** (every extra tool call
+   round-trips the whole master context). `deliver` refuses a pane that is not running an agent
+   (a branch that exited leaves its `@cd_branch` stamp on a bare shell pane, where sending would
+   execute the text **as a shell command**), refuses a pane that is not sitting at an empty
+   composer (a dialog is open, or someone left half-typed text there), then injects via
+   `inject-message` — literal text, delay, first Enter, capture, **mandatory second bare Enter**,
+   capture — and reads the target's screen back, retrying bare Enters until the composer clears.
 
    ```bash
-   MSG="<message>" && for P in <pane-id> <pane-id> …; do
-     bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" inject-message "$P" "$MSG"
+   MSG="<message>"; for B in CD-AAA CD-BBB …; do
+     bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" deliver "$B" "$MSG"; printf '%s rc=%s\n' "$B" "$?"
    done
    ```
 
-   Read each final capture. If a message still sits in the composer after the mandatory second
-   Enter, do not claim success: send another bare Enter, capture again, and report the anomaly.
-   If the branch is mid-turn, the submitted text queues until it can be processed — that is fine.
-4. Report per target: sent / skipped (no pane) / skipped (not an agent session). Suggest a
-   file-level check the user can run later to verify compliance (e.g.
+   If a branch is mid-turn, the submitted text queues in its TUI until it can be processed —
+   that is a delivered message, and `deliver` returns 0 for it.
+3. **Report per target strictly from the exit code**: `rc=0` printed `DELIVERED` and is the only
+   thing you may call sent; every non-zero rc printed a `NOT-DELIVERED <id>: <reason>` line —
+   quote that reason (3 = no pane, 4 = branch exited, 5 = stuck in composer, 6 = unverifiable,
+   7 = target not at an empty composer, nothing sent).
+   **A partially-failed broadcast is not a successful broadcast** — never summarise a mixed batch
+   as done. Then suggest a file-level check the user can run later to verify compliance (e.g.
    `ls .conductor/branches/*/completion-report.md`).
 
 Typical uses: "请把当前进展落盘到 completion-report 并 commit（WIP 也要 commit）" before a

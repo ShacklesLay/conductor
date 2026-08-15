@@ -49,8 +49,10 @@ Then, in a project: `/conductor-cc:cd-init` to make the current session the mast
 (in the new tab) · `/conductor-cc:cd-status [--unlock|--lock]` · `/conductor-cc:cd-complete` (in the branch) ·
 `/conductor-cc:cd-merge <id>` (in the master) · `/conductor-cc:cd-notify <id> "<msg w/ pointer>"` (any session → a LIVE peer:
 one-way, pointer-preferred — short pointer-less notes pass, long dumps require a real commit / on-disk path, and a missing live
-pane hard-fails. Successful injection attempts are appended to `.conductor/notify-log.jsonl`; final `capture-pane` output is
-the delivery check. Durable facts still go through INVARIANTS / graduated docs, not notify).
+pane hard-fails. Delivery goes through `cd-tmux.sh deliver <branch-id>`, which resolves the pane, refuses one that is not a
+live agent or is not sitting at an empty composer, injects, then reads the target's own screen back — its exit code is the
+verdict, so a message that never arrived cannot be reported as sent. Attempts that passed the gate are appended to
+`.conductor/notify-log.jsonl`. Durable facts still go through INVARIANTS / graduated docs, not notify).
 
 ## State (`.conductor/` in the project)
 

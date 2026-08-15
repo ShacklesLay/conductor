@@ -100,9 +100,12 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
       retired claim that codex has no Stop hook.
     - **Long injected messages need a second Enter.** After `tmux send-keys` pastes text, the Codex
       TUI can absorb the first delayed Enter as a newline instead of submitting, while tmux still
-      returns success. `cd-notify` and `cd-broadcast` therefore use `inject-message`: capture after
-      the first Enter, always send a second bare Enter, then capture again. The extra Enter is a
-      no-op for an already-empty composer, so this stays engine-neutral.
+      returns success — and so can claude's, once the Enter lands inside its paste-ingest window.
+      `cd-notify` and `cd-broadcast` therefore go through `deliver`, which wraps `inject-message`:
+      capture after the first Enter, always send a second bare Enter, capture again, then read the
+      pane's cursor line back and retry until the composer is empty. The extra Enter is a no-op on
+      an already-empty composer, and the check never asks which glyph the prompt uses, so this
+      stays engine-neutral. A composer that never clears exits non-zero — nobody has to eyeball it.
     - **`pane_title` is not a branch id in codex.** Codex overwrites tmux's title with a generic
       repo/cwd label (for example, several branches may all read `streaming`). Human pane lists
       must show `@cd_branch`; all targeting uses `find-pane`, which matches that stable option

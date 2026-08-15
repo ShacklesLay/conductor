@@ -113,12 +113,17 @@ conductor's own metadata, which no agent CLI touches. Title matching remains as 
 panes spawned before the change.
 
 **4. Long tmux injections can retain the first Enter.** After text is pasted with
-`tmux send-keys`, Codex can treat the first delayed Enter as a newline and leave the message in
-the composer, even though tmux returned success. This was reproduced in multiple node-backed
-panes and becomes more likely with long text. `cd-notify` and `cd-broadcast` therefore route
-through `cd-tmux.sh inject-message`: capture after the first Enter, always send a second bare
-Enter, and capture again. An extra Enter is a no-op when the composer is already empty, so callers
-do not guess the target engine.
+`tmux send-keys`, a TUI can treat the first delayed Enter as a newline and leave the message in
+the composer, even though tmux returned success. Reproduced in multiple node-backed panes, and in
+a claude pane once the Enter lands inside the paste-ingest window; it becomes more likely with
+long text and with a loaded machine, which makes it a race rather than a length threshold.
+`cd-notify` and `cd-broadcast` therefore route through `cd-tmux.sh deliver`, which wraps
+`inject-message`: capture after the first Enter, always send a second bare Enter, capture again,
+then **read the pane's cursor line back** and retry bare Enters until the composer is empty. An
+extra Enter is a no-op on an already-empty composer, so none of this guesses the target engine —
+and neither does the check, which asks only "is anything left on the cursor line after the prompt
+glyph", never what the glyph is. A composer that never clears is a non-zero exit, not a printed
+capture for someone to eyeball.
 
 **5. Resume changes session ids.** A resumed process can receive a new session id, so its old
 `bindings/<session>.json` no longer resolves. Both SessionStart adapters recover only when the

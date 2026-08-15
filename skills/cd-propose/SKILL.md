@@ -115,19 +115,20 @@ Do this:
    **This is also the correction point for the two inferences** — one line from the user ("call it
    eval") changes them. Rewrite the file if they correct anything.
 
-4. **Send the notify** once confirmed (or immediately under `--send`). Resolve the master's pane and
-   deliver in ONE bash call; `notify-check` decides the pointer, `inject-message` handles the
-   submit-and-verify dance, `notify-log` records the attempt:
+4. **Send the notify** once confirmed (or immediately under `--send`). Do it in ONE bash call:
+   `notify-check` decides the pointer, `deliver` takes the target's **id** (not a pane id) and does
+   the whole resolve-then-submit-then-verify dance, returning 0 only when the master's composer
+   actually took the text; `notify-log` records the attempt:
 
    ```bash
    R="${CODEX_HOME:-$HOME/.codex}/skills/cd-propose/scripts/cd-tmux.sh"; REQ=".conductor/inbox/<file>.md"
    PTR="$(bash "$R" notify-check "<msg> $REQ")"
-   P="$(bash "$R" find-pane master)"
    MSG="📣 跨分支知会 from unbound candidate：<one line>. Requesting a card. ｜ pointer: $PTR ｜（通知非指令）"
-   bash "$R" inject-message "${P%%|*}" "$MSG" && bash "$R" notify-log "unbound" "CD-MAIN" "$PTR" "<one line>"
+   bash "$R" deliver master "$MSG" && bash "$R" notify-log "unbound" "CD-MAIN" "$PTR" "<one line>"
    ```
 
-   **If the master has no live pane, this is NOT a failure — degrade, do not abort.** `cd-notify`
+   **If `deliver` exits non-zero — no master pane, or the master pane is sitting on a dialog —
+   this is NOT a failure. Degrade, do not abort.** `cd-notify`
    fails hard in that situation because its payload is the message itself; here the payload is
    already on disk and the notify is only a doorbell. Tell the user the request is safe at its path
    and print the one line to paste into the master session:

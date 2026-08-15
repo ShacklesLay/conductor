@@ -53,32 +53,133 @@ assert_check 0 "path:docs/existing-note.md" 1 "请看「docs/existing-note.md」
 assert_check 0 "" 800 "done"
 assert_check 1 "" 4 "pointer-less wall"
 
-# Message injection is centralized so every caller gets the Codex-safe sequence:
-# literal text, delayed Enter, capture, mandatory second bare Enter, final capture.
+# --- delivery: either it arrives or it fails loudly ---------------------------
+# Message injection is centralized so every caller gets the Codex-safe sequence (literal text,
+# delayed Enter, capture, mandatory second bare Enter, final capture) — and, since CD-171, so
+# that every caller gets the VERDICT too. The sequence alone is not the contract: the old
+# implementation ran it perfectly and still exited 0 with the message parked in the target's
+# composer, because nothing ever read the target's screen back. What is pinned below is the
+# property "exit code agrees with what the target pane actually shows", in both directions.
 MOCK_BIN="$FIXTURE_ROOT/mock-bin"
 TMUX_CALL_LOG="$FIXTURE_ROOT/tmux-calls.log"
-mkdir -p "$MOCK_BIN"
+MOCK_DIR="$FIXTURE_ROOT/mock-state"
+mkdir -p "$MOCK_BIN" "$MOCK_DIR"
+# A screen-driven tmux mock. capture-pane serves screen.<n> for the n-th call (falling back to
+# screen.last), so a test can hand back "composer clear" on the pre-flight read and "still
+# holding" on every read after the send — which is exactly the shape of the bug being pinned.
 printf '%s\n' \
   '#!/usr/bin/env bash' \
   'printf "%s\n" "$*" >> "$TMUX_CALL_LOG"' \
-  'if [[ "${1:-}" == "capture-pane" ]]; then printf "captured\n"; fi' \
+  'case "${1:-}" in' \
+  '  display-message) printf "%s\n" "${MOCK_CURSOR_Y-0}" ;;' \
+  '  list-panes)      cat "$MOCK_DIR/panes" 2>/dev/null ;;' \
+  '  capture-pane)' \
+  '    n=$(( $(cat "$MOCK_DIR/n" 2>/dev/null || echo 0) + 1 )); printf "%s" "$n" > "$MOCK_DIR/n"' \
+  '    if [ -f "$MOCK_DIR/screen.$n" ]; then cat "$MOCK_DIR/screen.$n"; else cat "$MOCK_DIR/screen.last"; fi ;;' \
+  'esac' \
   > "$MOCK_BIN/tmux"
 chmod +x "$MOCK_BIN/tmux"
 
-TMUX_CALL_LOG="$TMUX_CALL_LOG" CD_TMUX_SUBMIT_DELAY=0 PATH="$MOCK_BIN:$PATH" \
-  bash "$SCRIPT" inject-message '%7' 'message with Enter and spaces' >/dev/null
+reset_mock() { : > "$TMUX_CALL_LOG"; rm -f "$MOCK_DIR"/screen.* "$MOCK_DIR/n"; }
+run_inject() { # run_inject <extra-env…> -- runs inject-message against the mock
+  env TMUX_CALL_LOG="$TMUX_CALL_LOG" MOCK_DIR="$MOCK_DIR" CD_TMUX_SUBMIT_DELAY=0 \
+      CD_TMUX_RETRY_DELAY=0 CD_TMUX_VERIFY_SETTLE=0 PATH="$MOCK_BIN:$PATH" "$@" \
+      bash "$SCRIPT" inject-message '%7' 'message with Enter and spaces'
+}
+# `set -e` is on, so a deliberately-failing command must never be a bare statement.
+rc_of() { local r; set +e; "$@" >/dev/null 2>&1; r=$?; set -e; printf '%s' "$r"; }
+# Sets OUT/RC in the CALLER's shell — a command substitution would run it in a subshell and
+# throw the exit code away, which is the very mistake this suite exists to catch.
+OUT=""; RC=0
+out_of() { set +e; OUT="$("$@" 2>&1)"; RC=$?; set -e; }
+refute() { local pat="$1" file="$2" msg="$3"; if grep -Fq "$pat" "$file"; then fail "$msg"; fi; }
 
+# (1) composer clears -> exit 0, and the Codex-safe key sequence is still exactly what it was.
+reset_mock
+printf '❯ \n' > "$MOCK_DIR/screen.last"
+run_inject env >/dev/null || fail "inject-message failed against a composer that cleared"
 expected_calls="$FIXTURE_ROOT/expected-tmux-calls.log"
 printf '%s\n' \
+  'display-message -p -t %7 #{cursor_y}' \
+  'capture-pane -t %7 -p' \
   'send-keys -l -t %7 message with Enter and spaces' \
   'send-keys -t %7 Enter' \
   'capture-pane -t %7 -p' \
   'send-keys -t %7 Enter' \
   'capture-pane -t %7 -p' \
+  'display-message -p -t %7 #{cursor_y}' \
+  'capture-pane -t %7 -p' \
   > "$expected_calls"
 cmp "$expected_calls" "$TMUX_CALL_LOG" \
-  || fail "inject-message did not use the required double-Enter/capture sequence"
+  || fail "inject-message no longer pre-flights, or dropped the double-Enter/capture sequence"
 
+# (2) the gate must be able to go red: a composer that never clears is NOT a delivery.
+#     CJK on purpose — the strip runs under an explicit UTF-8 locale, and in the C locale
+#     [[:alnum:]] is ASCII-only, which would strip a Chinese message to nothing and call it sent.
+reset_mock
+printf '❯ \n' > "$MOCK_DIR/screen.1"          # pre-flight sees an empty composer: the send proceeds
+printf '❯ 没提交的中文\n' > "$MOCK_DIR/screen.last"   # every read after the send still shows the text
+rc="$(rc_of run_inject env)"
+[ "$rc" -ne 0 ] || fail "inject-message reported success while the composer still held the text"
+[ "$rc" -eq 5 ] || fail "a composer that never clears must exit 5, got $rc"
+grep -Fq 'send-keys -t %7 Enter' "$TMUX_CALL_LOG" \
+  || fail "inject-message did not retry bare Enters before giving up"
+
+# (3) pre-flight: a target that is NOT at an empty composer (dialog open, half-typed text) must
+#     be refused BEFORE a single keystroke is sent. Typing into a dialog answers it.
+reset_mock
+printf ' ❯ 1. Yes, I trust this folder\n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_inject env)"
+[ "$rc" -eq 7 ] || fail "injecting into a pane parked on a dialog must exit 7, got $rc"
+refute 'send-keys' "$TMUX_CALL_LOG" \
+  "inject-message sent keystrokes to a pane that was not at an empty composer"
+
+# (4) unverifiable is NOT success: no cursor position -> hard failure, nothing sent.
+reset_mock
+printf '❯ \n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_inject env MOCK_CURSOR_Y=)"
+[ "$rc" -eq 6 ] || fail "an unreadable cursor must exit 6 (treat as not delivered), got $rc"
+
+# (5) a locale where the strip cannot work must fail closed rather than read "empty".
+reset_mock
+printf '❯ 没提交的中文\n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_inject env CD_TMUX_LOCALE=C)"
+[ "$rc" -eq 6 ] || fail "a non-UTF-8 locale must fail closed, got $rc"
+
+# --- deliver: one branch id in, one verdict out -------------------------------
+run_deliver() { # run_deliver <branch> <extra-env…>
+  local b="$1"; shift
+  env TMUX=fake TMUX_CALL_LOG="$TMUX_CALL_LOG" MOCK_DIR="$MOCK_DIR" CD_TMUX_SUBMIT_DELAY=0 \
+      CD_TMUX_RETRY_DELAY=0 CD_TMUX_VERIFY_SETTLE=0 PATH="$MOCK_BIN:$PATH" "$@" \
+      bash "$SCRIPT" deliver "$b" 'heads-up'
+}
+
+reset_mock
+printf '❯ \n' > "$MOCK_DIR/screen.last"
+printf '%%7|claude|CD-LIVE|title\n%%8|bash|CD-DEAD|title\n' > "$MOCK_DIR/panes"
+
+rc="$(rc_of run_deliver CD-NOSUCH)"
+[ "$rc" -eq 3 ] || fail "deliver to a branch with no pane must exit 3, got $rc"
+
+reset_mock; printf '❯ \n' > "$MOCK_DIR/screen.last"
+rc="$(rc_of run_deliver CD-DEAD)"
+[ "$rc" -eq 4 ] || fail "deliver to a pane running a bare shell must exit 4, got $rc"
+refute 'send-keys' "$TMUX_CALL_LOG" \
+  "deliver typed into a pane whose agent had exited — that runs the text as a shell command"
+
+reset_mock; printf '❯ \n' > "$MOCK_DIR/screen.last"
+out_of run_deliver CD-LIVE; out="$OUT"; rc="$RC"
+[ "$rc" -eq 0 ] || fail "deliver to a live agent pane must exit 0, got $rc"
+grep -Fq 'DELIVERED CD-LIVE' <<<"$out" || fail "deliver did not print a DELIVERED verdict line"
+
+reset_mock
+printf '❯ \n' > "$MOCK_DIR/screen.1"
+printf '❯ 没提交的中文\n' > "$MOCK_DIR/screen.last"
+out_of run_deliver CD-LIVE; out="$OUT"; rc="$RC"
+[ "$rc" -eq 5 ] || fail "deliver must report a message left in the composer as rc=5, got $rc"
+grep -Fq 'NOT-DELIVERED CD-LIVE' <<<"$out" || fail "deliver did not print a NOT-DELIVERED verdict line"
+
+# The command bodies must take their verdict from that exit code rather than from prose.
 for file in \
   "$REPO_ROOT/commands-src/cd-notify.body.md" \
   "$REPO_ROOT/claude-code/commands/cd-notify.md" \
@@ -86,10 +187,22 @@ for file in \
   "$REPO_ROOT/commands-src/cd-broadcast.body.md" \
   "$REPO_ROOT/claude-code/commands/cd-broadcast.md" \
   "$REPO_ROOT/skills/cd-broadcast/SKILL.md"; do
-  grep -Fq 'inject-message' "$file" \
-    || fail "$file does not route pane injection through inject-message"
-  grep -Fq 'mandatory second Enter' "$file" \
-    || fail "$file does not require the second bare Enter"
+  grep -Fq 'deliver' "$file" \
+    || fail "$file does not route delivery through the deliver subcommand"
+  grep -Fq 'NOT-DELIVERED' "$file" \
+    || fail "$file does not tell the caller to report the NOT-DELIVERED reason"
+  grep -Fq 'mandatory second bare' "$file" \
+    || fail "$file no longer documents the mandatory second bare Enter"
+  grep -Fq 'is not a successful' "$file" \
+    || fail "$file does not forbid summarising a partially-failed batch as done"
+done
+
+# Nothing may hand a raw pane id to inject-message from a command body any more: the pane id is
+# where the skipped-check failures got in (a stamped pane outlives the agent that owned it).
+for file in "$REPO_ROOT"/commands-src/*.body.md; do
+  if grep -Eq 'inject-message "?\$?\{?P' "$file"; then
+    fail "$file still injects by pane id instead of calling deliver with a branch id"
+  fi
 done
 
 for file in \

@@ -139,12 +139,15 @@ surface it cannot see, and hand the id back.
    ```bash
    R="@@PLUGIN_ROOT@@/scripts/cd-tmux.sh"
    bash "$R" brand-pane "$NEW_ID" "<pane from the request>"
-   bash "$R" inject-message "<pane>" "📣 …: card $NEW_ID created. Run /conductor-cc:cd-bind $NEW_ID, then write the real brief. Conflict surface is in the placeholder brief. ｜ pointer: path:.conductor/branches/$NEW_ID/brief.md"
+   bash "$R" deliver "$NEW_ID" "📣 …: card $NEW_ID created. Run /conductor-cc:cd-bind $NEW_ID, then write the real brief. Conflict surface is in the placeholder brief. ｜ pointer: path:.conductor/branches/$NEW_ID/brief.md"
    ```
    Branding before the bind is safe and useful: the option is inert metadata, `cd-bind` re-stamps
-   the same value, and in the meantime a resume of that session can recover its identity from it.
-   **If the request had no `pane`, or that pane is gone, do not retry** — print the id and the
-   `cd-bind` line for the user to relay. The card exists either way; nothing is lost.
+   the same value, in the meantime a resume of that session can recover its identity from it, and
+   it is what lets `deliver` address the session by id (`deliver` never takes a raw pane id).
+   **If the request had no `pane`, that pane is gone, or `deliver` exits non-zero, do not retry** —
+   print the id and the `cd-bind` line for the user to relay. The card exists either way; nothing
+   is lost. Do not report the hand-back as done on a non-zero exit: that message is the only thing
+   telling the proposing session its card exists.
 
 6. **Validate and re-render** (both flows):
    ```bash

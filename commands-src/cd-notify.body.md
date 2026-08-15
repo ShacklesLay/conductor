@@ -16,6 +16,7 @@ exists):
 - **Live-only** — if the target has no running session, this **fails loudly**; it does NOT queue.
   A notify to a dead branch is a usage error. Durable/async facts belong in `INVARIANTS.md` or a
   graduated `docs/` artifact, which the branch reads on its own at session-start — not here.
+  This one is enforced by `deliver`'s exit code, not by your reading of a pane list.
 
 Do this:
 
@@ -36,29 +37,15 @@ Do this:
      guards against). **STOP. Send to no one.** Report exactly:
      “notify 拒发：消息过长且无指针。把内容落盘 / commit 后指 commit 或 path，别把大段结果粘进对方会话。”
 
-3. **Resolve each target’s pane** — for each target id:
-   ```bash
-   bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" find-pane CD-NNN     # prints "<pane-id>|<cmd>"
-   ```
-   A target is sendable only if a pane exists **and** its `pane_current_command` is `claude`,
-   `node`, or `codex` — the process names a live branch pane reports (claude / its node launcher /
-   a codex pane; codex spawns its native binary with inherited stdio, so tmux reports `codex`).
-   **Do NOT hand-roll an `awk '$2==…'` matcher here** — slash-command `$1/$2` substitution
-   clobbers awk field refs; that is exactly why `find-pane` lives in the script.
-   - **No pane, or a bare shell (`bash`/`zsh`) → HARD FAIL for that target.** Do NOT queue, do NOT
-     retry. Report: “CD-NNN 无 live session — notify 是 live-only。这条要么用错工具（耐久事实走
-     INVARIANTS / 毕业 docs），要么 CD-NNN 本该在跑但没跑。” If **every** target fails this, the
-     whole command failed — say so.
-
-4. **Send to each LIVE target — do ALL targets in ONE Bash call** (every extra tool call round-trips
-   the whole session context). Use `inject-message`; do not hand-roll `tmux send-keys`. It sends
-   literal text, waits, sends the first `Enter`, runs `capture-pane`, then **always sends a second
-   bare `Enter` and captures again**. The second Enter is mandatory for every target: Codex can
-   absorb the first one as a pasted newline (especially for long messages), while an extra Enter
-   on an already-empty Claude/Codex composer is a no-op. Do not branch on the engine.
+3. **Send — one `deliver` call per target, ALL targets in ONE Bash call** (every extra tool call
+   round-trips the whole session context). `deliver` takes a **branch id, not a pane id**, and does
+   the whole chain itself: resolve the pane via `find-pane`, refuse a pane that is not running a
+   live agent, refuse a pane that is not sitting at an empty composer, inject via `inject-message`
+   (literal text → delayed `Enter` → capture → **mandatory second bare `Enter`** → capture), then
+   read the target's own screen back and retry bare Enters until the composer clears.
+   **Its exit code is the delivery verdict — you do not get to form your own.**
 
    When `PTR` is **empty** (plain-text mode), **omit the ` ｜ pointer: <PTR>` segment** entirely.
-   Append the event log only after `inject-message` completes successfully:
    ```bash
    # Identity comes from the script, NOT from your own guess: `self-id` prints "<token>|<label>".
    # token = CD-NNN | master | unbound ; label is what goes on the wire (for `unbound` it carries
@@ -66,27 +53,43 @@ Do this:
    # Do NOT substitute a hand-written sender here — signing an unowned claim "master" is how a
    # 2026-08-12 notify arrived carrying forged authority (see self-id's comment in cd-tmux.sh).
    S="$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" self-id)"; SELF="${S%%|*}"; SELF_LABEL="${S#*|}"
-   # ── repeat this block once per LIVE target, all inside this one Bash call ──
+   # ── repeat this block once per target, all inside this one Bash call ──
    # PTR is the pointer from step 2, or "" in plain-text mode (notify-log stores it either way).
    # with a pointer:
    MSG="📣 跨分支知会 from $SELF_LABEL：<message> ｜ pointer: <PTR> ｜（通知非指令，自行决定是否/何时读取并行动）"
    # plain-text mode (PTR empty) — drop the pointer segment:
    MSG="📣 跨分支知会 from $SELF_LABEL：<message> ｜（通知非指令，自行决定是否/何时读取并行动）"
-   if bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" inject-message "<pane-id>" "$MSG"; then
+   bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" deliver "CD-B" "$MSG"; RC=$?
+   if [ "$RC" -eq 0 ]; then
      bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" notify-log "$SELF" "CD-B" "<PTR>" "<message>"
-   else
-     printf 'CD-B injection failed\n' >&2
    fi
+   printf 'CD-B rc=%s\n' "$RC"
    ```
-   Assign **one** of the two `MSG` lines per target (pick by whether `PTR` is set). Read the
-   `capture after mandatory second Enter` output: if the message still sits in the composer, do
-   not claim success — send another bare `Enter`, capture again, and report the anomaly. If the
-   target is mid-turn, the submitted text may queue until it can be processed; that is fine.
+   Assign **one** of the two `MSG` lines per target (pick by whether `PTR` is set).
 
-5. **Report** per target: `sent ✅` / `FAILED — no live session ❌` / (whole command)
-   `rejected — no resolvable pointer`. `notify-log.jsonl` is an injection-attempt audit, not proof
-   that a TUI submitted the text; the final `capture-pane` check is the delivery evidence. For
-   audit, point the user at `tail .conductor/notify-log.jsonl`.
+4. **Report per target STRICTLY from the exit code.** `rc=0` (the run printed `DELIVERED <id>
+   <pane>`) is the *only* thing you may report as sent. Every non-zero rc printed a
+   `NOT-DELIVERED <id>: <reason>` line — quote that reason; do not paraphrase it into something
+   softer, do not retry, and do not queue.
+
+   | rc | meaning | what to tell the user |
+   |----|---------|-----------------------|
+   | 0 | delivered, composer verified clear | `CD-NNN sent ✅` |
+   | 3 | no pane for that branch in this tmux session | `CD-NNN FAILED — 无 live session ❌`。要么用错工具（耐久事实走 INVARIANTS / 毕业 docs），要么 CD-NNN 本该在跑但没跑 |
+   | 4 | the pane is there but running a shell — the agent exited and only the `@cd_branch` stamp outlived it | `CD-NNN FAILED — 分支已退出 ❌`，建议 `/conductor-cc:cd-enter CD-NNN` 重开后再发 |
+   | 5 | injected, but the composer never cleared | `CD-NNN FAILED — 消息滞留输入框 ❌`，人工去那个 pane 看一眼 |
+   | 6 | the target's screen could not be read back | `CD-NNN UNVERIFIED ❌ 按未送达处理` |
+   | 7 | the target is not at an empty composer (dialog open, or someone left half-typed text) — **nothing was sent** | `CD-NNN FAILED — 目标没在等输入 ❌`，先去处理那个 pane 再重发 |
+
+   If **every** target is non-zero, the whole command failed — say so in one line at the top.
+   **A partially-failed notify is not a successful notify**: never summarise a mixed batch as
+   done. This is the single most consequential rule on the page — on 2026-08-15 a dispatch that
+   never arrived was written up as delivered inside a merge-record, and `finalize-merge` then
+   froze that sentence into an immutable archive.
+
+   `notify-log.jsonl` records delivery *attempts that passed the gate*, not the gate's own verdict;
+   the `DELIVERED` / `NOT-DELIVERED` line is the evidence. For audit, point the user at
+   `tail .conductor/notify-log.jsonl`.
 
 Never use this to do the target’s work from here, and never notify secrets — the text is plainly
 visible in the target pane and is written verbatim into the notify-log.
