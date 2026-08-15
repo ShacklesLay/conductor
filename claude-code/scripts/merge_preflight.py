@@ -77,7 +77,21 @@ CHECKS = [
     ("report-sections", "report sections"),
     ("commit-scope", "commit file scope"),
     ("artifact-digests", "artifact digests"),
+    ("invariants-format", "invariants ledger format"),
 ]
+
+# The invariants ledger is written during merge (admission), and admission is exactly when
+# entries accrete clauses. A ledger's own prose discipline can only be self-imposed, and a
+# self-imposed rule is not a gate — so preflight runs the project's own ledger checker and
+# refuses to proceed while the ledger is out of shape. Every merge passes through here, so
+# a violation admitted during merge N blocks merge N+1 at the latest.
+#
+# Deliberately delegated, never reimplemented here: the format rules — and the capacity
+# numbers, which live in the ledger's own header — belong to the project that owns the
+# ledger. A second copy in this generic script would drift out of sync and be believed.
+# Projects with no ledger, or no checker, are unaffected.
+INVARIANTS_GATE = ("docs/docs_tool.py", "invariants")
+INVARIANTS_GATE_TIMEOUT = 120
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -577,6 +591,32 @@ def load_config(conductor_dir: Path) -> tuple[dict, list[Finding]]:
     return config, findings
 
 
+def check_invariants_format(env: Env) -> list[Finding]:
+    """Run the project's own invariants-ledger checker; a red ledger blocks the merge."""
+    check = "invariants-format"
+    ledger = env.conductor_dir / "INVARIANTS.md"
+    if not ledger.is_file():
+        return [Finding(check, "info", "no INVARIANTS.md — project keeps no ledger")]
+    gate = env.project_dir / INVARIANTS_GATE[0]
+    if not gate.is_file():
+        return [Finding(check, "info",
+                        f"ledger present but {INVARIANTS_GATE[0]} is not — format unchecked")]
+    try:
+        proc = subprocess.run([sys.executable, str(gate), INVARIANTS_GATE[1]],
+                              cwd=env.project_dir, capture_output=True, text=True,
+                              timeout=INVARIANTS_GATE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [Finding(check, "warn", f"could not run {INVARIANTS_GATE[0]}: {exc}")]
+    if proc.returncode == 0:
+        return [Finding(check, "info", "ledger within its declared limits, no self-referential edit history")]
+    # Surface the checker's own violation lines: the fix belongs to the tool that knows the
+    # rule, and echoing the verdict alone would send the reader looking for the reason.
+    detail = [ln for ln in proc.stdout.splitlines() if ln.startswith("- [")]
+    return [Finding(check, "fail",
+                    f"{ledger} violates its own prose discipline ({len(detail) or '?'} finding(s))",
+                    detail + [f"# full output: python3 {INVARIANTS_GATE[0]} {INVARIANTS_GATE[1]}"])]
+
+
 def preflight(conductor_dir: Path, branch: str, artifacts: list[str],
               commits: list[str]) -> tuple[list[Finding], Env]:
     env = Env(conductor_dir, branch)
@@ -603,6 +643,7 @@ def preflight(conductor_dir: Path, branch: str, artifacts: list[str],
     findings += check_artifact_digests(
         env, report_text, artifacts or list(config.get("artifact_paths") or [])
     )
+    findings += check_invariants_format(env)
     return findings, env
 
 
@@ -1053,6 +1094,50 @@ def selftest() -> int:
         findings, _env = preflight(cd, "CD-999", [], [])
         assert any("Benchmark deltas" in f.message for f in findings if f.level == "fail"), \
             _dump(findings)
+
+    # The ledger's RULES are the owning project's to test (its checker owns its own
+    # counterexample suite). What must be proven HERE is the wiring: a red checker really
+    # blocks the merge, a green one really does not, and projects without either stay
+    # untouched. A stub checker keeps the two suites from testing each other's subject.
+    def _stub_gate(project: Path, exit_code: int, stdout: str = "") -> None:
+        gate = project / "docs" / "docs_tool.py"
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        gate.write_text("import sys\n"
+                        f"print({stdout!r})\n"
+                        f"sys.exit({exit_code})\n")
+
+    @case("a red invariants ledger blocks the merge, quoting the violation")
+    def _(root: Path):
+        cd = _fixture(root)
+        (cd / "INVARIANTS.md").write_text("# ledger\n\n[a/b] entry\n")
+        _stub_gate(cd.parent, 1, "- [cap-entry] L3: 单条 900 码点 > 表头声明的 500")
+        findings, _env = preflight(cd, "CD-999", [], [])
+        assert "fail" in _levels(findings, "invariants-format"), _dump(findings)
+        assert any("cap-entry" in ln for f in findings for ln in f.fix), \
+            "violation detail was not surfaced: " + _dump(findings)
+
+    @case("a green invariants ledger does not block")
+    def _(root: Path):
+        cd = _fixture(root)
+        (cd / "INVARIANTS.md").write_text("# ledger\n\n[a/b] entry\n")
+        _stub_gate(cd.parent, 0)
+        findings, _env = preflight(cd, "CD-999", [], [])
+        assert "fail" not in _levels(findings, "invariants-format"), _dump(findings)
+
+    @case("ledger without a project checker is reported as unchecked, not as a pass")
+    def _(root: Path):
+        cd = _fixture(root)
+        (cd / "INVARIANTS.md").write_text("# ledger\n\n[a/b] entry\n")
+        findings, _env = preflight(cd, "CD-999", [], [])
+        assert "fail" not in _levels(findings, "invariants-format"), _dump(findings)
+        assert any("format unchecked" in f.message for f in findings), _dump(findings)
+
+    @case("project with no ledger is untouched by the check")
+    def _(root: Path):
+        cd = _fixture(root)
+        findings, _env = preflight(cd, "CD-999", [], [])
+        assert _levels(findings, "invariants-format") == {"info"}, _dump(findings)
+        assert not [f for f in findings if f.level in {"fail", "warn"}], _dump(findings)
 
     @case("no subdirectory prefix: repo-root project still works")
     def _(root: Path):

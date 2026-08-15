@@ -17,7 +17,9 @@ Steps (the completion report is the only branch artifact you may read; never rea
 
    a. **Preflight (mechanical, no lock).** `scripts/merge_preflight.py` ran before `begin-merge`
       and checked the shared index for staged ghost entries, the report for its mandatory
-      sections, each commit's file list, and any declared artifact digest.
+      sections, each commit's file list, any declared artifact digest, and the invariants
+      ledger against the format limits declared in its own header (the project's own checker
+      is what runs; projects without a ledger or a checker are unaffected).
 
       - `VERDICT: FAIL` → the lifecycle was never started: **no lock, no sentinel, so do NOT run
         `abort-merge`** — there is nothing to abort. Return the printed fixes to the branch
