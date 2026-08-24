@@ -8,6 +8,14 @@ name: cd-complete
 # NOTE: description must not contain '<' or '>' (codex quick_validate rejects them).
 description: "Generate this branch's completion report (run in the branch, after the user confirms it's done)."
 
+# --- token substitutions ---
+# @@PLUGIN_ROOT@@ is used in the body for the explicit `mark-report-ready` call
+# (the PostToolUse auto-flip does not fire when the report is written via Bash).
+substitutions:
+  "@@PLUGIN_ROOT@@":
+    claude: "${CLAUDE_PLUGIN_ROOT}"
+    codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-complete"
+
 # --- claude-only frontmatter ---
 allowed_tools: ["Bash", "Read", "Write"]
 argument_hint: ""

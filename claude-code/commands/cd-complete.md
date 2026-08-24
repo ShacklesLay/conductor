@@ -10,6 +10,14 @@ Branch + brief (resolved from this session's binding):
 
 Only proceed if the **user has confirmed** this branch is complete (a branch may suggest completion, but only the user confirms it).
 
+🔴 **First, check whether this project declares EXTRA mandatory sections.** `merge_preflight.py` enforces the skeleton below **plus** whatever `.conductor/preflight.json` lists in `extra_report_sections`. Missing one is a hard preflight FAIL — the verifier never even starts, and the round trip costs the branch a full merge attempt:
+
+```bash
+python3 -c "import json,os;p='.conductor/preflight.json';print('\n'.join(json.load(open(p)).get('extra_report_sections',[])) if os.path.exists(p) else '(none)')"
+```
+
+Write every name it prints as its own `##` section, placed **before** `## Suggested Merge Note`. (A project that declares none is the normal case.)
+
 Write `.conductor/branches/<branch-id>/completion-report.md` (your own branch dir — allowed) using this structure. Keep the Suggested Merge Note ≤150 words; it becomes the merge archive's short summary, not an automatic addition to the active master snapshot:
 
 ```markdown
@@ -75,4 +83,12 @@ python3 docs/docs_tool.py reconcile ".conductor/branches/<branch-id>/completion-
 
 A missing or still-placeholder `## STATE reconcile` section means the report is incomplete — **sync the touched STATE / LIVING doc now**, then fill the section, before telling the user to merge.
 
-Writing this report flips the branch to `report_ready` automatically. Tell the user to run `/conductor-cc:cd-merge <branch-id>` from the **master** session to fold the result in.
+**Last step — hand the state over explicitly:**
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/registry.py" mark-report-ready ".conductor" "<branch-id>"
+```
+
+⚠ **Do not rely on this happening by itself.** The PostToolUse hook only flips the state when the report lands via `Edit` / `Write` / `MultiEdit`; writing it with a Bash heredoc (`cat > …/completion-report.md`) bypasses the hook entirely — **the state does not flip and nothing reports an error**, and the master's `begin-merge` then refuses with `cannot begin merge from state 'active'`. `mark-report-ready` is idempotent (it returns 0 when the branch is already `report_ready`), so running it is safe whether or not the hook already fired.
+
+Then tell the user to run `/conductor-cc:cd-merge <branch-id>` from the **master** session to fold the result in.
