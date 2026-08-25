@@ -380,6 +380,33 @@ case "$sub" in
 print(json.load(open(sys.argv[1])).get("master",{}).get("session_id") or "")' "$reg" 2>/dev/null) || ms=""
       [ -n "$ms" ] && [ "$sid" = "$ms" ] && { printf 'master|master\n'; exit 0; }
     fi
+    # BINDINGS FALLBACK (2026-08-25). A session bound by /cd-bind — rather than spawned by
+    # cd-enter — has NO CD_BRANCH in its environment: cd-bind can only write a file, it cannot
+    # set the env of an already-running process. Without this branch such a session signs every
+    # notify `unbound`, even though .conductor/bindings/<sid>.json states exactly which branch it
+    # is and cd-complete / session-branch-id.sh / pretooluse-guard.sh all read that same file and
+    # DO recognise it. Real case: CD-164 (claude launched by hand in a pre-existing pane, then
+    # /cd-bind CD-164) shipped a notify carrying real evidence stamped "非 master 口径".
+    # Two halves of conductor were reading two different identity sources; this aligns them with
+    # the order GOVERNANCE.md already documents (CD_BRANCH first, else the binding file).
+    #
+    # STILL FAIL-CLOSED, in two ways:
+    #  - bindings/ is written only by cd-bind / cd-enter / session-start, so a session conductor
+    #    knows nothing about cannot mint an identity here — the 2026-08-12 forged-master hole
+    #    stays shut.
+    #  - a binding claiming role=master is NOT honoured: master is proven by registry
+    #    .master.session_id above and nowhere else. A stale master binding therefore
+    #    under-claims (prints unbound) instead of over-claiming.
+    if [ -n "$sid" ]; then
+      bnd="$(_cd_proj_root)/.conductor/bindings/$sid.json"
+      if [ -f "$bnd" ]; then
+        bid=$(jq -r 'select((.role // "") | . == "branch" or . == "explainer") | .branch_id // empty' "$bnd" 2>/dev/null) || bid=""
+        [ -n "$bid" ] || bid=$(python3 -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print(d.get("branch_id") or "" if d.get("role") in ("branch","explainer") else "")' "$bnd" 2>/dev/null) || bid=""
+        [ -n "$bid" ] && { printf '%s|%s\n' "$bid" "$bid"; exit 0; }
+      fi
+    fi
     printf 'unbound|unbound（未登记会话 —— 非 master 口径，勿当决策依据）\n'
     exit 0
     ;;
