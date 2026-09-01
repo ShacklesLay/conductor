@@ -92,6 +92,10 @@ CHECKS = [
 # Projects with no ledger, or no checker, are unaffected.
 INVARIANTS_GATE = ("docs/docs_tool.py", "invariants")
 INVARIANTS_GATE_TIMEOUT = 120
+# argparse's own wording when a subparser name is unknown. A project whose tool predates the
+# invariants checker rejects the call this way — exit 2, usage on stderr, ledger never read.
+# That is the "no checker" case wearing a failure's clothes; see _gate_lacks_subcommand.
+ARGPARSE_UNKNOWN_SUBCOMMAND = ("invalid choice", "unrecognized arguments")
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -591,6 +595,14 @@ def load_config(conductor_dir: Path) -> tuple[dict, list[Finding]]:
     return config, findings
 
 
+def _gate_lacks_subcommand(proc: "subprocess.CompletedProcess[str]") -> bool:
+    """True when the checker rejected the subcommand name rather than judging the ledger."""
+    if proc.returncode != 2:
+        return False
+    out = (proc.stderr or "") + (proc.stdout or "")
+    return INVARIANTS_GATE[1] in out and any(m in out for m in ARGPARSE_UNKNOWN_SUBCOMMAND)
+
+
 def check_invariants_format(env: Env) -> list[Finding]:
     """Run the project's own invariants-ledger checker; a red ledger blocks the merge."""
     check = "invariants-format"
@@ -612,6 +624,14 @@ def check_invariants_format(env: Env) -> list[Finding]:
     # Surface the checker's own violation lines: the fix belongs to the tool that knows the
     # rule, and echoing the verdict alone would send the reader looking for the reason.
     detail = [ln for ln in proc.stdout.splitlines() if ln.startswith("- [")]
+    # A tool that exists but does not implement the subcommand is the "no checker" case, not a
+    # red ledger: argparse rejects the unknown name before any ledger is read, so there is no
+    # verdict to report. Without this branch such a project fails EVERY merge on a check that
+    # never ran — the exact opposite of "projects with no checker are unaffected".
+    if not detail and _gate_lacks_subcommand(proc):
+        return [Finding(check, "info",
+                        f"ledger present but {INVARIANTS_GATE[0]} does not implement "
+                        f"`{INVARIANTS_GATE[1]}` — format unchecked")]
     return [Finding(check, "fail",
                     f"{ledger} violates its own prose discipline ({len(detail) or '?'} finding(s))",
                     detail + [f"# full output: python3 {INVARIANTS_GATE[0]} {INVARIANTS_GATE[1]}"])]
@@ -1123,6 +1143,26 @@ def selftest() -> int:
         _stub_gate(cd.parent, 0)
         findings, _env = preflight(cd, "CD-999", [], [])
         assert "fail" not in _levels(findings, "invariants-format"), _dump(findings)
+
+    @case("a checker that predates the `invariants` subcommand is unchecked, not a failure")
+    def _(root: Path):
+        # The regression this guards: docs_tool.py exists with only index/lint/reap, argparse
+        # exits 2 on the unknown name, and every merge in that project failed on a check that
+        # never opened the ledger. Observed 2026-09-01 on CD-004.
+        cd = _fixture(root)
+        (cd / "INVARIANTS.md").write_text("# ledger\n\n[a/b] entry\n")
+        gate = cd.parent / "docs" / "docs_tool.py"
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        gate.write_text(
+            "import argparse, sys\n"
+            "p = argparse.ArgumentParser()\n"
+            "sub = p.add_subparsers(dest='cmd', required=True)\n"
+            "for name in ('index', 'lint', 'reap'):\n"
+            "    sub.add_parser(name)\n"
+            "p.parse_args()\n")
+        findings, _env = preflight(cd, "CD-999", [], [])
+        assert "fail" not in _levels(findings, "invariants-format"), _dump(findings)
+        assert any("does not implement" in f.message for f in findings), _dump(findings)
 
     @case("ledger without a project checker is reported as unchecked, not as a pass")
     def _(root: Path):
