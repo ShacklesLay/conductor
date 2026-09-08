@@ -1,6 +1,6 @@
 ---
 name: cd-refresh
-description: "Reset ONE branch's context — persist its wip, retire its session, respawn fresh+wip (drops the long transcript, reseeds from brief+wip). Master-only; other branches keep running."
+description: "Reset ONE branch's context — persist its wip, retire its session, and respawn from brief + ledger + wip. Master-only; other branches keep running."
 ---
 
 <!-- AUTO-GENERATED from commands-src/cd-refresh.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
@@ -9,7 +9,7 @@ description: "Reset ONE branch's context — persist its wip, retire its session
 
 ```bash
 B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CODEX_HOME:-$HOME/.codex}/skills/cd-refresh"
-if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: present ($(wc -l < "$D/wip.md") lines)" || echo "wip.md: MISSING — a fresh respawn would carry ONLY the brief. Persist first."; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "pane: ${P%%|*} running '${P##*|}'" || echo "pane: none for $B"; fi
+if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: present ($(wc -l < "$D/wip.md") lines)" || echo "wip.md: MISSING — a fresh respawn would have no control-state checkpoint and must reconstruct from brief + ledger. Persist first."; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "pane: ${P%%|*} running '${P##*|}'" || echo "pane: none for $B"; fi
 ```
 
 The respawn step below launches a `claude` branch; for a codex branch, swap the spawn command to `codex --dangerously-bypass-hook-trust` (see /conductor-cc:cd-enter for the exact codex spawn form).
@@ -96,11 +96,10 @@ else
 fi
 ```
 
-## Step 3 — Respawn fresh+wip
+## Step 3 — Respawn with fresh context + durable state
 
-Spawn a new pane beside the master; SessionStart injects `brief.md` + the just-updated
-`wip.md` (the on-disk `ledger.md` is NOT re-injected — the fresh session reads it on demand via
-the one-line pointer in `wip.md`) and auto-binds via `CD_BRANCH`, **dropping the old
+Spawn a new pane beside the master; SessionStart injects `brief.md` + the append-only
+`ledger.md` + the just-updated `wip.md` and auto-binds via `CD_BRANCH`, **dropping the old
 transcript**. Layout via the shared
 script (its failure must NOT block the spawn, so it is a separate statement, not `&&`-chained).
 **Off-tmux:** open a new tab, run `claude`, then `/conductor-cc:cd-bind $ARGUMENTS`.
@@ -112,12 +111,12 @@ if [ -n "$TMUX" ]; then
   tmux select-pane -t "$NP" -T "$B" && \
   tmux set -w -t "$NP" pane-border-status top
   bash "$R/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
-  tmux send-keys -t "$NP" "CD_BRANCH='$B' claude 'Greet in the working language of the user: you have been refreshed (a fresh session) — based on the injected brief and wip, state in 2-3 sentences where you will continue from, then wait.'" Enter
+  tmux send-keys -t "$NP" "CD_BRANCH='$B' claude 'Greet in the working language of the user: you have been refreshed (a fresh session) — reconcile the injected brief, ledger, and wip, then state in 2-3 sentences where you will continue from and wait.'" Enter
 else
   echo "off-tmux: open a new tab, run 'claude', then /conductor-cc:cd-bind $B"
 fi
 ```
 
 Confirm with the user that the new pane greeted as `$ARGUMENTS` and restated its continuation
-point from brief + wip. The branch now runs with a clean context seeded only by its durable
+point after reconciling brief + ledger + wip. The branch now runs with a clean context seeded only by its durable
 state — the refresh is complete.

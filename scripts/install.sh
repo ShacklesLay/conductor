@@ -27,7 +27,7 @@ skills=(conductor cd-complete cd-notify cd-bind cd-init cd-status cd-branch
         cd-broadcast cd-merge cd-enter cd-refresh cd-explainer)
 # Skills that need a `scripts` symlink -> shared claude-code/scripts (they shell out
 # to cd-tmux.sh via the @@PLUGIN_ROOT@@ token → $CODEX_HOME/skills/<skill>/scripts).
-needs_scripts_link=(cd-notify cd-broadcast cd-merge cd-enter cd-refresh cd-explainer)
+needs_scripts_link=(cd-bind cd-notify cd-broadcast cd-merge cd-enter cd-refresh cd-explainer)
 
 validator="$skills_dst/.system/skill-creator/scripts/quick_validate.py"
 

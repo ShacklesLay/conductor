@@ -80,11 +80,10 @@ else
 fi
 ```
 
-## Step 3 — Respawn fresh+wip
+## Step 3 — Respawn with fresh context + durable state
 
-Spawn a new pane beside the master; SessionStart injects `brief.md` + the just-updated
-`wip.md` (the on-disk `ledger.md` is NOT re-injected — the fresh session reads it on demand via
-the one-line pointer in `wip.md`) and auto-binds via `CD_BRANCH`, **dropping the old
+Spawn a new pane beside the master; SessionStart injects `brief.md` + the append-only
+`ledger.md` + the just-updated `wip.md` and auto-binds via `CD_BRANCH`, **dropping the old
 transcript**. Layout via the shared
 script (its failure must NOT block the spawn, so it is a separate statement, not `&&`-chained).
 **Off-tmux:** open a new tab, run `claude`, then `/conductor-cc:cd-bind $ARGUMENTS`.
@@ -96,12 +95,12 @@ if [ -n "$TMUX" ]; then
   tmux select-pane -t "$NP" -T "$B" && \
   tmux set -w -t "$NP" pane-border-status top
   bash "$R/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
-  tmux send-keys -t "$NP" "CD_BRANCH='$B' claude 'Greet in the working language of the user: you have been refreshed (a fresh session) — based on the injected brief and wip, state in 2-3 sentences where you will continue from, then wait.'" Enter
+  tmux send-keys -t "$NP" "CD_BRANCH='$B' claude 'Greet in the working language of the user: you have been refreshed (a fresh session) — reconcile the injected brief, ledger, and wip, then state in 2-3 sentences where you will continue from and wait.'" Enter
 else
   echo "off-tmux: open a new tab, run 'claude', then /conductor-cc:cd-bind $B"
 fi
 ```
 
 Confirm with the user that the new pane greeted as `$ARGUMENTS` and restated its continuation
-point from brief + wip. The branch now runs with a clean context seeded only by its durable
+point after reconciling brief + ledger + wip. The branch now runs with a clean context seeded only by its durable
 state — the refresh is complete.

@@ -1,5 +1,5 @@
 ---
-description: "Bind THIS session to a branch (run inside the branch's own session)."
+description: "Bind THIS session to a branch and restore its durable context (run inside the branch's own session)."
 argument-hint: "<branch-id>"
 allowed-tools: ["Bash", "Read"]
 ---
@@ -12,11 +12,19 @@ Binding result (runs before you act):
 Design hand-off check (flow B only; silent when this branch had no proposal):
 !`B="$ARGUMENTS"; P=".conductor/branches/$B/proposal.md"; [ -f "$P" ] || exit 0; DD="$(sed -n 's/^design_dir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$P" | head -1 | sed 's/^["'"'"']//; s/["'"'"']$//')"; [ -n "$DD" ] && [ -d "$DD" ] || exit 0; mkdir -p ".conductor/branches/$B/reviews"; mv "$DD" ".conductor/branches/$B/reviews/" 2>/dev/null && echo "design_dir was still in the holding pen — moved into branches/$B/reviews/ ($DD). The master's --adopt should have done this; mention it so the gap gets fixed." || echo "DESIGN NOT MOVED: '$DD' exists but the move failed — do it by hand before writing brief.md"`
 
-Your brief (your ONLY context — you cannot see the master session or sibling branches):
-!`cat ".conductor/branches/$ARGUMENTS/brief.md" 2>/dev/null`
+Restored branch context (brief + saved wip + append-only ledger, when present):
+!`B="$ARGUMENTS"; D=".conductor"; R="${CLAUDE_PLUGIN_ROOT}"; bash "$R/scripts/branch-context.sh" "$B" "$D" 2>/dev/null`
 
 **If the binding result above did NOT print `bound this session to $ARGUMENTS`** (e.g. it was empty or showed an error), bind manually now: write `.conductor/bindings/${CLAUDE_SESSION_ID}.json` with content `{"session_id":"${CLAUDE_SESSION_ID}","role":"branch","branch_id":"$ARGUMENTS"}`, then set `.branches["$ARGUMENTS"].status` to `active`, `.bound_session_id` to `${CLAUDE_SESSION_ID}`, and `.engine` to `"claude"` in `.conductor/registry.json`. (This session is still unbound, so these writes are allowed.)
 
 **If it printed `PANE NOT BRANDED`**, fix that before doing anything else — it is not cosmetic. `@cd_branch` is the anchor `find-pane` matches on, and `find-pane` is how cd-notify, cd-broadcast, cd-refresh, cd-enter's already-exists check, and cd-merge's pane retirement all locate a branch. Unbranded, this session is invisible to every one of them, and each fails *quietly*: notifications to you hard-fail, `cd-enter $ARGUMENTS` opens a second pane for a branch that is already running, and at merge time the master reports "nothing to retire" while your pane stays up. Run the `brand-pane` command the message printed, then re-check with `tmux display-message -p '#{@cd_branch}'`.
 
-You are now branch **`$ARGUMENTS`**. Work directly with the user here. Reads are not firewalled in a branch — get as dirty as you need. Decisions you make are not globally binding until the master confirms them; record any cross-branch decisions to surface in your completion report. When the user confirms the work is done, run `/conductor-cc:cd-complete`.
+You are now branch **`$ARGUMENTS`**. Before acting, reconstruct the continuation point from the
+restored context: the brief defines the contract; `wip.md` is only the last control-state
+checkpoint and may lag; `ledger.md` preserves later evidence/history but may also contain older
+ruled-out states. Reconcile both records with the repo and any live jobs instead of blindly
+trusting either file, then tell the user briefly where you are continuing from. Work directly
+with the user here. Reads are not firewalled in a branch — get as dirty as you need. Decisions
+you make are not globally binding until the master confirms them; record any cross-branch
+decisions to surface in your completion report. When the user confirms the work is done, run
+`/conductor-cc:cd-complete`.

@@ -69,7 +69,7 @@ done
 ```
 
 > 注意依赖:hook 之间互相引用(如 `session-start.sh` 调 `branch-context.sh`),所以要 symlink **整个**
-> `scripts/` 目录,不能只挑一个文件同步 —— 只同步 `session-start.sh` 而漏 `branch-context.sh` 会破坏 brief 注入。
+> `scripts/` 目录,不能只挑一个文件同步 —— 只同步 `session-start.sh` 而漏 `branch-context.sh` 会破坏分支上下文注入。
 > 双账号共用同一 cache 时,动 cache 前先确认 symlink 不破坏运行中的插件。
 
 ### 1d. 账号 / `CLAUDE_CONFIG_DIR` 选择
@@ -134,7 +134,7 @@ jq -e '.hooks.SessionStart and .hooks.PostToolUse' "${CODEX_HOME:-$HOME/.codex}/
 ```
 
 在一个真实项目里跑一遍 `/conductor-cc:cd-init` → `cd-branch` → `cd-enter`,确认:分支 pane 起在 master 旁、
-SessionStart 把 brief 注入了分支、`cd-enter` 报告 Codex 的 `SessionStart + PostToolUse` 均就位、
+SessionStart 把 brief + branch-local ledger/wip 注入了分支、`cd-enter` 报告 Codex 的 `SessionStart + PostToolUse` 均就位、
 `branch-map.md` 随 registry 变化重渲。若分支起来却**没有 brief**,几乎一定是第 1c 节的 cache/hook 没接对。
 
 ## 交给 AI 一键安装

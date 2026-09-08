@@ -28,7 +28,7 @@ Subagents are throwaway reading instruments (Explore / cd-research) and one-shot
 ```
 master tab                              branch tab (you drive it directly)
   /conductor-cc:cd-branch  ─ writes brief ─▶ .conductor/branches/CD-001/brief.md
-                                          /conductor-cc:cd-bind CD-001   (injects ONLY the brief)
+                                          /conductor-cc:cd-bind CD-001   (restores brief + ledger + wip)
                                           …direct, messy work…
                                           /conductor-cc:cd-complete ─▶ completion-report.md
   /conductor-cc:cd-merge CD-001 ◀─ reads ONLY the report ─┘  (cd-merge-verify gates it)
@@ -64,8 +64,10 @@ Per-branch durable state is split by lifecycle: **`wip.md`** is the volatile con
 snapshot — `cd-refresh` prunes it to current state on every refresh — while **`ledger.md`** is
 the branch's **append-only** evidence ledger (run-produced scores / measurements / decisions /
 ruled-out configs). `cd-refresh` **never prunes or touches `ledger.md`**, so evidence that cost
-a run to produce can't be lost to a refresh. Both are injected/created on demand; old branches
-without a `ledger.md` keep working (it's created the first time evidence is appended).
+a run to produce can't be lost to a refresh. Both are restored when present and created on
+demand; old branches without a `ledger.md` keep working (it's created the first time evidence
+is appended). Because the two files need not be updated together, restore treats `wip.md` as a
+checkpoint and reconciles it against newer ledger entries rather than assuming it is current.
 
 ## Status
 

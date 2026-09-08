@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SessionStart hook: inject role-appropriate context, enforcing isolation.
 #   master    -> master-snapshot + Today View
-#   branch    -> ONLY its brief (never master/siblings)
+#   branch    -> its brief + durable branch-local state (never master/siblings)
 #   explainer -> non-authoritative sidecar note
 #   unbound   -> guidance (esp. after /clear)
 # Never blocks; emits additionalContext + sessionTitle or stays silent.
@@ -14,7 +14,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Auto-bind: /conductor-cc:cd-enter spawns branch panes with CD_BRANCH=<id> in the env.
 # Binding here (before role dispatch) means the very first SessionStart already injects the
-# brief AND the sessionTitle — the session renames itself to the branch's stable title with
+# durable branch context AND the sessionTitle — the session renames itself to the branch's stable title with
 # no manual /conductor-cc:cd-bind step.
 # CD_ROLE=explainer spawns the fixed dirty-questions sidecar — no brief required.
 # branch_id is pinned to the explainer's fixed id "CD-E01" (NOT null): pretooluse-guard RULE C
@@ -90,7 +90,7 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
 
   unbound)
     if [ "$CD_SOURCE" = "clear" ]; then
-      ctx="Conductor: this session is UNBOUND after /clear (its session id changed). If this is the master control room, run /conductor-cc:cd-init to re-adopt the existing registry. If this is branch CD-XXX, run /conductor-cc:cd-bind CD-XXX to re-attach (your brief will be re-injected)."
+      ctx="Conductor: this session is UNBOUND after /clear (its session id changed). If this is the master control room, run /conductor-cc:cd-init to re-adopt the existing registry. If this is branch CD-XXX, run /conductor-cc:cd-bind CD-XXX to re-attach (its brief, ledger, and saved wip will be restored and reconciled)."
     else
       ctx="Conductor: this session is not bound to a role in this project. Run /conductor-cc:cd-init if it should be the master, or /conductor-cc:cd-bind <branch-id> if it is a branch. Until then, Conductor enforcement is inactive for this session."
     fi

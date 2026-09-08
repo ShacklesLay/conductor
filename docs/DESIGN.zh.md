@@ -148,7 +148,7 @@ Conductor 不应默认所有子分支都能并行。创建 thread 前,必须先�
 
 协议不只靠文字,由 harness hook 强制:
 
-- `SessionStart` → 注入 branch brief + 跨分支 `INVARIANTS.md`(分支侧)或 master charter(master 侧)。
+- `SessionStart` → 分支侧注入 brief + branch-local `ledger.md`/`wip.md` + 跨分支 `INVARIANTS.md`；master 侧注入 master charter。
 - `Stop` → `wip-nudge`:当未 checkpoint 的 transcript 尾部动作过多时,提醒趁 cache 热落盘 `wip.md`。
 - `PreToolUse` → master 防火墙(挡宽泛/外部读、挡 `trellis`/`task.py`)+ 禁止用普通编辑工具直写
   `snapshots/merges/`；真正的验证顺序与不可变写入由 `registry.py finalize-merge` fail-closed 强制。

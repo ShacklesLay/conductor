@@ -124,7 +124,8 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
    its config dir first: `export CLAUDE_CONFIG_DIR=/path/to/config-A` (that dir must have
    `conductor-cc` enabled — see the multi-account note above). Then run `claude`.
 2. In that new session, run: `/conductor-cc:cd-bind <branch-id>`
-   - This binds the session to the branch; its SessionStart will then inject **only** the brief above, and the read-firewall will not apply (a branch is allowed to be dirty).
+   - This binds the session to the branch and restores the brief plus its own saved wip and
+     ledger; the read-firewall will not apply (a branch is allowed to be dirty).
 
 Either way: the work happens there, interactively. When the user confirms it's done, they run
 `/conductor-cc:cd-complete` in the branch session, then `/conductor-cc:cd-merge <branch-id>`

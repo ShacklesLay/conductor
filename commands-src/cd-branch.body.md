@@ -23,7 +23,8 @@ identical in both; only where the brief's content comes from differs.
    {"title":"<title>","stable_title":"[CD-NNN][W<wave>][<role>] <short>","type":"branch","role":"<role>","status":"brief_ready","execution_wave":<n>,"depends_on":[],"unblocks":[],"start_policy":"current_wave_only","gate_condition":"completion_report_ready","merge_policy":"explicit_user_confirm","based_on_snapshot_id":null,"brief_version":1,"stale":false,"brief_path":".conductor/branches/CD-NNN/brief.md","report_path":".conductor/branches/CD-NNN/completion-report.md","bound_session_id":null}
    ```
    Also add/extend the relevant `.waves[]` entry. (The branch-map.md re-renders automatically.)
-4. **Write `.conductor/branches/CD-NNN/brief.md`** — the ONLY context the branch will receive:
+4. **Write `.conductor/branches/CD-NNN/brief.md`** — the ONLY context the branch receives from
+   the master (later sessions also restore that branch's own `ledger.md` + `wip.md`):
    ```markdown
    # Branch CD-NNN — <title>
 
@@ -117,7 +118,8 @@ surface it cannot see, and hand the id back.
    > Proposal: `proposal.md` (this directory)
 
    ## First act after binding: replace this file
-   Not ceremony. `cd-refresh` rebuilds a session from `brief.md` + `wip.md` only, so a design that
+   Not ceremony. `cd-refresh` rebuilds a session from durable files (`brief.md` + `ledger.md` +
+   `wip.md`), so a design that
    lives in the transcript evaporates; and `cd-merge-verify` opens by checking the delivery against
    the brief, so an empty brief degrades adversarial verification into a self-consistency check.
    Also do the touchpoint-0 ownership pass here (in flow B it is yours, not the master's): for each

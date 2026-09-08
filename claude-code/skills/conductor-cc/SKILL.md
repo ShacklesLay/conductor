@@ -22,7 +22,7 @@ so this skill only has to carry the **judgment** the hooks can't.
 
 ## What the harness enforces for you (don't re-litigate it)
 
-- **SessionStart hook** injects role context: master → snapshot + Today View; a bound branch → only its brief. A branch literally cannot see master/sibling history.
+- **SessionStart hook** injects role context: master → snapshot + Today View; a bound branch → its brief + branch-local ledger/wip. A branch still cannot see master/sibling history.
 - **PreToolUse hook** = three gates: (a) read-firewall — broad/external reads in master are denied, forcing you to delegate to Explore/cd-research; (b) merge-gate — the master snapshot can't absorb a branch without an approved report; (c) branch-write-guard — a branch can't write master records.
 - **PostToolUse hook** keeps `registry.json` → `branch-map.md` in sync and performs privileged state transitions.
 

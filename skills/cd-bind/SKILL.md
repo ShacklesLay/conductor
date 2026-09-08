@@ -1,11 +1,11 @@
 ---
 name: cd-bind
-description: "Bind THIS session to a branch (run inside the branch's own session)."
+description: "Bind THIS session to a branch and restore its durable context (run inside the branch's own session)."
 ---
 
 <!-- AUTO-GENERATED from commands-src/cd-bind.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
-**Step 0 — bind THIS codex session to the branch, brand its pane, then read the brief.** A codex
+**Step 0 — bind THIS codex session to the branch, brand its pane, then restore its durable context.** A codex
 branch pane opened via `cd-enter` is already auto-bound and branded at session start; this is
 the manual fallback. `CODEX_THREAD_ID` is this session's id. Run and read the output:
 
@@ -32,11 +32,20 @@ if [ -f "$P" ]; then
       || echo "DESIGN NOT MOVED: '$DD' exists but the move failed — do it by hand before writing brief.md"
   fi
 fi
-echo "--- brief ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null
+echo "--- restored branch context ---"
+bash "$R/scripts/branch-context.sh" "$B" "$D" 2>/dev/null
 ```
 
 **If the binding result above did NOT print `bound this session to $ARGUMENTS`** (e.g. it was empty or showed an error), bind manually now: write `.conductor/bindings/${CODEX_THREAD_ID}.json` with content `{"session_id":"${CODEX_THREAD_ID}","role":"branch","branch_id":"$ARGUMENTS"}`, then set `.branches["$ARGUMENTS"].status` to `active`, `.bound_session_id` to `${CODEX_THREAD_ID}`, and `.engine` to `"codex"` in `.conductor/registry.json`. (This session is still unbound, so these writes are allowed.)
 
 **If it printed `PANE NOT BRANDED`**, fix that before doing anything else — it is not cosmetic. `@cd_branch` is the anchor `find-pane` matches on, and `find-pane` is how cd-notify, cd-broadcast, cd-refresh, cd-enter's already-exists check, and cd-merge's pane retirement all locate a branch. Unbranded, this session is invisible to every one of them, and each fails *quietly*: notifications to you hard-fail, `cd-enter $ARGUMENTS` opens a second pane for a branch that is already running, and at merge time the master reports "nothing to retire" while your pane stays up. Run the `brand-pane` command the message printed, then re-check with `tmux display-message -p '#{@cd_branch}'`.
 
-You are now branch **`$ARGUMENTS`**. Work directly with the user here. Reads are not firewalled in a branch — get as dirty as you need. Decisions you make are not globally binding until the master confirms them; record any cross-branch decisions to surface in your completion report. When the user confirms the work is done, run `/conductor-cc:cd-complete`.
+You are now branch **`$ARGUMENTS`**. Before acting, reconstruct the continuation point from the
+restored context: the brief defines the contract; `wip.md` is only the last control-state
+checkpoint and may lag; `ledger.md` preserves later evidence/history but may also contain older
+ruled-out states. Reconcile both records with the repo and any live jobs instead of blindly
+trusting either file, then tell the user briefly where you are continuing from. Work directly
+with the user here. Reads are not firewalled in a branch — get as dirty as you need. Decisions
+you make are not globally binding until the master confirms them; record any cross-branch
+decisions to surface in your completion report. When the user confirms the work is done, run
+`/conductor-cc:cd-complete`.
