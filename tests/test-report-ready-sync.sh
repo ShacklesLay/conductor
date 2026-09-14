@@ -191,6 +191,7 @@ cmp "$REPO_ROOT/skills/cd-complete/SKILL.md" \
 grep -Fq '.conductor/branches/<branch-id>/completion-report.md' \
   "$CODEX_HOME_FIXTURE/skills/cd-complete/SKILL.md"
 [[ -L "$CODEX_HOME_FIXTURE/skills/cd-enter/scripts" ]]
+[[ -L "$CODEX_HOME_FIXTURE/skills/cd-complete/scripts" ]]
 
 # An unrelated successful tool must not reconcile a stale report.
 CD_BRANCH=CD-CODEX-STALE "$codex_post_hook" <<JSON
