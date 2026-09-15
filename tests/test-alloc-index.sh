@@ -75,6 +75,18 @@ t "8 concurrent allocations are distinct" "8" "$(sort -u "$D/out" | grep -c '^CD
 t "  ... counter advanced by exactly 8" "109" "$(jq -r .next_index "$D/.conductor/registry.json")"
 t "  ... no lock left behind" "0" "$(ls -a "$D/.conductor" | grep -c 'next-index.lock')"
 
+# Codex invokes the allocator through the skill-local `scripts` path. The installer
+# must wire that path to the shared implementation, just as it does for the other
+# command skills that shell out to conductor helpers.
+CODEX_HOME_FIXTURE="$D/codex-home"
+CODEX_HOME="$CODEX_HOME_FIXTURE" bash "$REPO/scripts/install.sh" >/dev/null
+t "installer wires cd-branch shared scripts" "symlink" \
+  "$([ -L "$CODEX_HOME_FIXTURE/skills/cd-branch/scripts" ] && echo symlink || echo missing)"
+mkreg '{}'
+t "installed cd-branch allocator is executable" "CD-001" \
+  "$(python3 "$CODEX_HOME_FIXTURE/skills/cd-branch/scripts/registry.py" \
+      alloc-index "$D/.conductor" 2>&1)"
+
 echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
