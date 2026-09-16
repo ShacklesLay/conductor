@@ -1,6 +1,6 @@
 ---
-description: "Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex), a codex backend (chatgpt|api), and, for claude, another account's CLAUDE_CONFIG_DIR."
-argument-hint: "<branch-id> [engine: claude|codex] [codex backend: chatgpt|api] [account: alias like A | config dir path]"
+description: "Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex), a codex backend (chatgpt|api), and an account alias picking another home (CLAUDE_CONFIG_DIR for claude, CODEX_HOME for codex)."
+argument-hint: "<branch-id> [engine: claude|codex] [codex backend: chatgpt|api] [account: alias like A/B | home dir path — resolves against CLAUDE_CONFIG_DIR or CODEX_HOME per engine]"
 allowed-tools: ["Read", "Bash"]
 ---
 
@@ -10,24 +10,28 @@ Brief for the branch (its master-provided contract; the branch also restores its
 !`A='$ARGUMENTS'; B="${A%% *}"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /conductor-cc:cd-branch first."`
 
 Environment (decides automatic vs manual start; resolves + validates the optional account):
-!`S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-spawn '$ARGUMENTS')"; B="${S%%|*}"; R="${S#*|}"; ENG="${R%%|*}"; R="${R#*|}"; ACCT="${R%%|*}"; PROFILE="${R#*|}"; echo "project-root: $PWD"; echo "branch: $B"; echo "engine: $ENG"; if [ "$ENG" = "codex" ]; then echo "codex-profile: ${PROFILE:-chatgpt}"; if command -v codex >/dev/null 2>&1; then echo "codex: $(codex --version 2>/dev/null) ✓"; else echo "codex: ⚠ NOT on PATH — cannot spawn a codex pane here"; fi; echo "codex-home: ${CODEX_HOME:-（unset — pane would fall back to ~/.codex; see Notes on the dual-home trap）}"; H="${CODEX_HOME:-$HOME/.codex}/hooks.json"; if [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H"; then echo "codex-hooks: SessionStart + PostToolUse present in $H ✓"; elif [ -f "$H" ] && grep -qs SessionStart "$H"; then echo "codex-hooks: ⚠ SessionStart present but PostToolUse missing in $H — cd-complete reports would remain active. Reinstall hooks from codex/README.md."; else echo "codex-hooks: ⚠ no SessionStart hook in $H — the pane would start with NO automatic branch context. Install hooks first (one-time): see codex/README.md in the conductor repo."; fi; [ -n "$ACCT" ] && echo "account: ignored for codex (CLAUDE_CONFIG_DIR is Claude-specific)"; else if [ -n "$ACCT" ]; then if [ -d "$ACCT" ] && grep -qs '"conductor-cc@conductor-local"[[:space:]]*:[[:space:]]*true' "$ACCT/settings.json"; then echo "account: $ACCT — conductor-cc enabled ✓ (pane gets SessionStart auto-bind + read-firewall)"; else echo "account: $ACCT — ⚠ conductor-cc NOT confirmed enabled here (dir missing, or plugin not enabled in its settings.json). The pane would spawn WITHOUT auto-bind/read-firewall. Fix the precondition first (see Notes: symlink this dir's plugins+hooks to a shared dir that has conductor-cc, or enable it here), or re-run without the account arg."; fi; else echo "account: (master's own CLAUDE_CONFIG_DIR)"; fi; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already tagged '$B' — focus it, don't respawn (its engine and account are fixed at spawn; re-entering does not switch them)"; else echo "tmux: available, no pane for '$B' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+!`S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-spawn '$ARGUMENTS')"; B="${S%%|*}"; R="${S#*|}"; ENG="${R%%|*}"; R="${R#*|}"; ACCT="${R%%|*}"; PROFILE="${R#*|}"; echo "project-root: $PWD"; echo "branch: $B"; echo "engine: $ENG"; if [ "$ENG" = "codex" ]; then echo "codex-profile: ${PROFILE:-chatgpt}"; if command -v codex >/dev/null 2>&1; then echo "codex: $(codex --version 2>/dev/null) ✓"; else echo "codex: ⚠ NOT on PATH — cannot spawn a codex pane here"; fi; CH="${ACCT:-${CODEX_HOME:-}}"; if [ -n "$ACCT" ]; then if [ -d "$ACCT" ]; then echo "codex-account: $ACCT ✓ (overrides the masters own CODEX_HOME)"; else echo "codex-account: ⚠ $ACCT does not exist — create that codex home first, or re-run without the account arg"; fi; fi; echo "codex-home: ${CH:-（unset — pane would fall back to ~/.codex; see Notes on the dual-home trap）}"; H="${CH:-$HOME/.codex}/hooks.json"; if [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H"; then echo "codex-hooks: SessionStart + PostToolUse present in $H ✓"; elif [ -f "$H" ] && grep -qs SessionStart "$H"; then echo "codex-hooks: ⚠ SessionStart present but PostToolUse missing in $H — cd-complete reports would remain active. Reinstall hooks from codex/README.md."; else echo "codex-hooks: ⚠ no SessionStart hook in $H — the pane would start with NO automatic branch context. Install hooks first (one-time): see codex/README.md in the conductor repo."; fi; true; else if [ -n "$ACCT" ]; then if [ -d "$ACCT" ] && grep -qs '"conductor-cc@conductor-local"[[:space:]]*:[[:space:]]*true' "$ACCT/settings.json"; then echo "account: $ACCT — conductor-cc enabled ✓ (pane gets SessionStart auto-bind + read-firewall)"; else echo "account: $ACCT — ⚠ conductor-cc NOT confirmed enabled here (dir missing, or plugin not enabled in its settings.json). The pane would spawn WITHOUT auto-bind/read-firewall. Fix the precondition first (see Notes: symlink this dir's plugins+hooks to a shared dir that has conductor-cc, or enable it here), or re-run without the account arg."; fi; else echo "account: (master's own CLAUDE_CONFIG_DIR)"; fi; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already tagged '$B' — focus it, don't respawn (its engine and account are fixed at spawn; re-entering does not switch them)"; else echo "tmux: available, no pane for '$B' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
 
 A branch is a **separate session the user drives directly** — the master never sees its
 working history, only its final completion report. Do not do the branch's work here.
 
-**Optional multi-account:** pass a second arg to run that pane under a different subscription —
-either a **friendly alias** (`/conductor-cc:cd-enter CD-017 A` → resolves to the sibling
-`config-A` next to the current `CLAUDE_CONFIG_DIR`; `config-A` and a bare `A` both work) or a
-**full config-dir path** (`/conductor-cc:cd-enter CD-017 /path/to/config-A`). Different panes can
-run different accounts to spread quota. **Precondition (resolved + validated in Environment
-above):** that config dir MUST have the `conductor-cc` plugin + hooks enabled, or the pane gets no
-SessionStart auto-bind and no read-firewall. If Environment flagged it ⚠, fix the precondition
-before spawning (see Notes).
+**Optional multi-account (both engines):** pass an account arg to run that pane under a
+different subscription — either a **friendly alias** (`/conductor-cc:cd-enter CD-017 A` → the
+sibling `config-A`; `config-A` and a bare `A` both work) or a **full home-dir path**. The alias
+resolves against **the engine's own home**: `CLAUDE_CONFIG_DIR` for claude, `CODEX_HOME` for codex
+(`/conductor-cc:cd-enter CD-017 codex B` → `<codex-parent>/config-B`). Different panes can run
+different accounts to spread quota. **Precondition (resolved + validated in Environment above):**
+a *claude* config dir MUST have the `conductor-cc` plugin + hooks enabled, and a *codex* home MUST
+have `hooks.json` with SessionStart + PostToolUse — otherwise the pane gets no auto-bind (and, for
+claude, no read-firewall). If Environment flagged it ⚠, fix the precondition before spawning
+(see Notes).
 
 **Codex backend:** when `codex` is selected, an optional `chatgpt` or `api` token chooses the
 authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 codex` and
 `$cd-enter CD-017 codex api`. The legacy `aigw` token is accepted as a compatibility alias for
-`api`; these tokens are reserved and cannot be used as Claude account aliases.
+`api`; these tokens are reserved and cannot be used as account aliases. The backend token and the
+account arg are independent: `$cd-enter CD-017 codex api B` picks the API profile **and** the
+`config-B` codex home.
 
 **If tmux is available** (per Environment above), open the branch session yourself:
 
@@ -87,9 +91,11 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
       To drop the flag instead, trust the hook once in an interactive codex session.
     - **Dual codex home.** `CODEX_HOME` is exported by the user's shell profile; a pane that does
       not source the profile falls back to `~/.codex`, a *different* directory with its own
-      `hooks.json`. The spawn therefore forwards the master's own resolved `CODEX_HOME` — pinning
-      it explicitly is what makes the pane's hook resolution deterministic, exactly as
-      `CLAUDE_CONFIG_DIR` does for claude panes.
+      `hooks.json`. The spawn therefore pins `CODEX_HOME` explicitly — the account arg's resolved
+      home when one was passed, else the master's own — which is what makes the pane's hook
+      resolution deterministic, exactly as `CLAUDE_CONFIG_DIR` does for claude panes.
+      ⚠ The override lands on the **codex process**, not on the pane's shell: verify it with
+      `tr '\0' '\n' < /proc/<codex-pid>/environ | grep CODEX_HOME`, not by reading the screen.
     - **Per-session backend.** A codex spawn receives `--profile chatgpt` by default; pass the
       `api` token after `codex` to route that pane to the custom API profile. The shared base config
       remains unchanged, so existing sessions are not restarted or re-authenticated by a spawn.

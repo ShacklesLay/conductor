@@ -1,11 +1,11 @@
 ---
 name: cd-enter
-description: "Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex), a codex backend (chatgpt|api), and, for claude, another account's CLAUDE_CONFIG_DIR."
+description: "Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex), a codex backend (chatgpt|api), and an account alias picking another home (CLAUDE_CONFIG_DIR for claude, CODEX_HOME for codex)."
 ---
 
 <!-- AUTO-GENERATED from commands-src/cd-enter.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
-**Step 0 — load the brief + probe the spawn environment.** (`$CODEX_HOME/skills/cd-enter/scripts` is a symlink to the shared scripts.) Run and read the output; the account-validation branch is claude-specific (CLAUDE_CONFIG_DIR) and is a no-op for a codex target:
+**Step 0 — load the brief + probe the spawn environment.** (`$CODEX_HOME/skills/cd-enter/scripts` is a symlink to the shared scripts.) Run and read the output; an account alias resolves against the engines own home — CLAUDE_CONFIG_DIR for claude, CODEX_HOME for codex:
 
 ```bash
 A='$ARGUMENTS'; B="${A%% *}"
@@ -21,19 +21,23 @@ When you reach the spawn step below, pick the branch (`send-keys`) line for your
 A branch is a **separate session the user drives directly** — the master never sees its
 working history, only its final completion report. Do not do the branch's work here.
 
-**Optional multi-account:** pass a second arg to run that pane under a different subscription —
-either a **friendly alias** (`/conductor-cc:cd-enter CD-017 A` → resolves to the sibling
-`config-A` next to the current `CLAUDE_CONFIG_DIR`; `config-A` and a bare `A` both work) or a
-**full config-dir path** (`/conductor-cc:cd-enter CD-017 /path/to/config-A`). Different panes can
-run different accounts to spread quota. **Precondition (resolved + validated in Environment
-above):** that config dir MUST have the `conductor-cc` plugin + hooks enabled, or the pane gets no
-SessionStart auto-bind and no read-firewall. If Environment flagged it ⚠, fix the precondition
-before spawning (see Notes).
+**Optional multi-account (both engines):** pass an account arg to run that pane under a
+different subscription — either a **friendly alias** (`/conductor-cc:cd-enter CD-017 A` → the
+sibling `config-A`; `config-A` and a bare `A` both work) or a **full home-dir path**. The alias
+resolves against **the engine's own home**: `CLAUDE_CONFIG_DIR` for claude, `CODEX_HOME` for codex
+(`/conductor-cc:cd-enter CD-017 codex B` → `<codex-parent>/config-B`). Different panes can run
+different accounts to spread quota. **Precondition (resolved + validated in Environment above):**
+a *claude* config dir MUST have the `conductor-cc` plugin + hooks enabled, and a *codex* home MUST
+have `hooks.json` with SessionStart + PostToolUse — otherwise the pane gets no auto-bind (and, for
+claude, no read-firewall). If Environment flagged it ⚠, fix the precondition before spawning
+(see Notes).
 
 **Codex backend:** when `codex` is selected, an optional `chatgpt` or `api` token chooses the
 authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 codex` and
 `$cd-enter CD-017 codex api`. The legacy `aigw` token is accepted as a compatibility alias for
-`api`; these tokens are reserved and cannot be used as Claude account aliases.
+`api`; these tokens are reserved and cannot be used as account aliases. The backend token and the
+account arg are independent: `$cd-enter CD-017 codex api B` picks the API profile **and** the
+`config-B` codex home.
 
 **If tmux is available** (per Environment above), open the branch session yourself:
 
@@ -93,9 +97,11 @@ authentication backend (`chatgpt` is the default). Examples: `$cd-enter CD-017 c
       To drop the flag instead, trust the hook once in an interactive codex session.
     - **Dual codex home.** `CODEX_HOME` is exported by the user's shell profile; a pane that does
       not source the profile falls back to `~/.codex`, a *different* directory with its own
-      `hooks.json`. The spawn therefore forwards the master's own resolved `CODEX_HOME` — pinning
-      it explicitly is what makes the pane's hook resolution deterministic, exactly as
-      `CLAUDE_CONFIG_DIR` does for claude panes.
+      `hooks.json`. The spawn therefore pins `CODEX_HOME` explicitly — the account arg's resolved
+      home when one was passed, else the master's own — which is what makes the pane's hook
+      resolution deterministic, exactly as `CLAUDE_CONFIG_DIR` does for claude panes.
+      ⚠ The override lands on the **codex process**, not on the pane's shell: verify it with
+      `tr '\0' '\n' < /proc/<codex-pid>/environ | grep CODEX_HOME`, not by reading the screen.
     - **Per-session backend.** A codex spawn receives `--profile chatgpt` by default; pass the
       `api` token after `codex` to route that pane to the custom API profile. The shared base config
       remains unchanged, so existing sessions are not restarted or re-authenticated by a spawn.

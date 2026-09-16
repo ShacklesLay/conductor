@@ -246,8 +246,11 @@ case "$sub" in
     exit 0
     ;;
   resolve-account)
-    # resolve-account <arg> -> print the resolved CLAUDE_CONFIG_DIR for a friendly
+    # resolve-account <arg> [base-dir] -> print the resolved account home for a friendly
     # account arg, so `/cd-enter CD-001 A` works without typing a full path.
+    # [base-dir] is the CURRENT home to resolve siblings against; it defaults to
+    # CLAUDE_CONFIG_DIR (claude engine). A codex spawn passes CODEX_HOME instead, so the
+    # same `A`/`B` alias picks `<codex-parent>/config-B` — one alias scheme, both engines.
     #   absolute path (/...)  -> printed as-is
     #   otherwise             -> resolved against the *parent* of the current
     #                            CLAUDE_CONFIG_DIR (sibling config dirs): tries
@@ -260,7 +263,7 @@ case "$sub" in
     case "$a" in
       /*) printf '%s\n' "$a"; exit 0 ;;
     esac
-    cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; parent="$(dirname "$cfg")"
+    cfg="${2:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"; parent="$(dirname "$cfg")"
     for cand in "$parent/$a" "$parent/config-$a"; do
       [ -d "$cand" ] && { printf '%s\n' "$cand"; exit 0; }
     done
@@ -280,10 +283,13 @@ case "$sub" in
     #   CD-001 claude A           -> CD-001|claude|<parent>/config-A|
     #   CD-001 A codex            -> CD-001|codex|<parent>/config-A|chatgpt
     #
+    #   CD-001 codex B            -> CD-001|codex|<codex-parent>/config-B|chatgpt
+    #
     # Engine is matched by exact token, so an account literally named "codex" is the only
-    # ambiguity — name accounts anything else. Account resolution reuses resolve-account, and
-    # is only meaningful for the claude engine (CLAUDE_CONFIG_DIR is Claude-specific); a codex
-    # pane simply ignores whatever lands in that field.
+    # ambiguity — name accounts anything else. Account resolution reuses resolve-account
+    # against the ENGINE'S OWN home: CLAUDE_CONFIG_DIR for claude, CODEX_HOME for codex.
+    # The account field therefore carries a CLAUDE_CONFIG_DIR or a CODEX_HOME depending on
+    # the engine, and spawn-branch exports whichever one matches.
     raw="$*"
     b=""; eng=""; acct_raw=""; profile=""
     for tok in $raw; do
@@ -302,7 +308,13 @@ case "$sub" in
       profile=""
     fi
     acct=""
-    [ -n "$acct_raw" ] && acct="$(bash "${BASH_SOURCE[0]}" resolve-account "$acct_raw")"
+    if [ -n "$acct_raw" ]; then
+      if [ "$eng" = "codex" ]; then
+        acct="$(bash "${BASH_SOURCE[0]}" resolve-account "$acct_raw" "${CODEX_HOME:-$HOME/.codex}")"
+      else
+        acct="$(bash "${BASH_SOURCE[0]}" resolve-account "$acct_raw")"
+      fi
+    fi
     printf '%s|%s|%s|%s\n' "$b" "$eng" "$acct" "$profile"
     exit 0
     ;;
@@ -597,7 +609,10 @@ PY
     bash "$0" relayout "$TMUX_PANE" 2>/dev/null || true
     prompt='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
     if [ "$eng" = "codex" ]; then
-      tmux send-keys -t "$np" "CD_BRANCH='$b'${CODEX_HOME:+ CODEX_HOME='$CODEX_HOME'} codex --profile '$profile' --dangerously-bypass-hook-trust \"$prompt\"" Enter
+      # An account arg resolves to a codex home and wins over the master's own; without one
+      # the master's CODEX_HOME is forwarded (the dual-home trap in Notes).
+      ch="${acct:-${CODEX_HOME:-}}"
+      tmux send-keys -t "$np" "CD_BRANCH='$b'${ch:+ CODEX_HOME='$ch'} codex --profile '$profile' --dangerously-bypass-hook-trust \"$prompt\"" Enter
     else
       # Name the session on the command line as well as through the SessionStart hook's
       # sessionTitle. The hook path still sets the terminal/UI title, but as of 2026-08-15 it
