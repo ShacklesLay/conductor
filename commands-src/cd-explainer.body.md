@@ -46,6 +46,7 @@ question".
   NP=$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "<project-root from Environment>") && \
   tmux select-pane -t "$NP" -T "CD-E01" && \
   tmux set -p -t "$NP" @cd_branch "CD-E01" && \
+  bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" stamp-conductor "$NP" && \
   tmux set -w -t "$NP" pane-border-status top && \
   bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" relayout "$TMUX_PANE"
   ```

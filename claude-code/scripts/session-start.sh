@@ -59,7 +59,8 @@ case "$ROLE" in
     # after it actually adopts the session as master.
     if [ "$ROLE" = "master" ]; then
       [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] \
-        && tmux set -p -t "$TMUX_PANE" @cd_branch "CD-MAIN" 2>/dev/null || true
+        && tmux set -p -t "$TMUX_PANE" @cd_branch "CD-MAIN" 2>/dev/null \
+        && bash "$(dirname "${BASH_SOURCE[0]}")/cd-tmux.sh" stamp-conductor "$TMUX_PANE" "$CD_DIR" 2>/dev/null || true
     fi
     snap="$(read_file "$CD_DIR/master-snapshot.md")"
     today="$(sed -n '/## Today View/,/## Wave Plan/p' "$CD_DIR/branch-map.md" 2>/dev/null || true)"

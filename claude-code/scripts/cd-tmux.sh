@@ -20,6 +20,34 @@ _cd_proj_root() {
   git rev-parse --show-toplevel 2>/dev/null || pwd
 }
 
+# --- pane ownership (which .conductor a pane belongs to) -------------------------
+# WHY: branch ids are only unique WITHIN one .conductor — every registry allocates from CD-001
+# and every master is stamped CD-MAIN. A repo may hold several conductors (one per module
+# working dir, e.g. <repo>/moduleA/.conductor beside <repo>/.conductor), and their panes can
+# share one tmux session. find-pane scans the whole session (`list-panes -s`), so without an
+# owner check `deliver CD-003` / `deliver master` could land in ANOTHER conductor's pane and
+# report success. Every pane therefore also carries @cd_conductor = the PHYSICAL path of the
+# .conductor dir it belongs to. Physical (pwd -P) so a worktree that symlinks the project's
+# .conductor (see cd-enter Notes) resolves to the same owner as the master it serves.
+
+_cd_conductor_of() {
+  # _cd_conductor_of <path> -> physical path of the nearest ancestor .conductor dir; empty if none.
+  local d="${1:-}"
+  [ -n "$d" ] || return 0
+  while [ -n "$d" ] && [ "$d" != "/" ]; do
+    if [ -d "$d/.conductor" ]; then (cd "$d/.conductor" 2>/dev/null && pwd -P); return 0; fi
+    d=$(dirname "$d")
+  done
+}
+
+_cd_pane_owner() {
+  # _cd_pane_owner <@cd_conductor value> <pane_current_path> -> the pane's owning .conductor.
+  # Stamped panes answer from the stamp. Panes stamped before this existed (or by a path that
+  # never stamps) fall back to the conductor their working directory sits in — a pane spawned by
+  # cd-enter starts in its project root, so that is the same answer for every legacy branch pane.
+  if [ -n "${1:-}" ]; then printf '%s' "$1"; else _cd_conductor_of "${2:-}"; fi
+}
+
 # --- delivery verification ----------------------------------------------------
 # WHY: `tmux send-keys` returns 0 whenever *tmux* accepted the keystrokes. It says
 # nothing about whether the target TUI SUBMITTED them, and the gap is real: with the
@@ -157,13 +185,24 @@ case "$sub" in
     # cd-notify/broadcast resolves the master without the caller having to know the CD-MAIN id.
     [ "$b" = "master" ] && b="CD-MAIN"
     [ -n "${TMUX:-}" ] || exit 0
+    # Only panes owned by THIS conductor are candidates (see "pane ownership" above). Off any
+    # conductor (no .conductor above cwd) there is nothing to scope by, so the filter is skipped.
+    mine="$(_cd_conductor_of "$(pwd -P)")"
+    # Two passes so a stamped match always beats a legacy title match, whatever the pane order.
     # title is read last so a '|' inside it cannot shift the earlier fields.
-    while IFS='|' read -r pid cur mark title; do
-      [ "$mark" = "$b" ] && { printf '%s|%s\n' "$pid" "$cur"; exit 0; }
-      case "$title" in
-        "$b"|*"[$b]"*) printf '%s|%s\n' "$pid" "$cur"; exit 0 ;;
-      esac
-    done < <(tmux list-panes -s -F '#{pane_id}|#{pane_current_command}|#{@cd_branch}|#{pane_title}' 2>/dev/null)
+    panes="$(tmux list-panes -s -F '#{pane_id}|#{pane_current_command}|#{@cd_branch}|#{@cd_conductor}|#{pane_current_path}|#{pane_title}' 2>/dev/null)"
+    for pass in mark title; do
+      while IFS='|' read -r pid cur mark owner path title; do
+        [ -n "$pid" ] || continue
+        if [ "$pass" = mark ]; then
+          [ "$mark" = "$b" ] || continue
+        else
+          case "$title" in "$b"|*"[$b]"*) ;; *) continue ;; esac
+        fi
+        [ -z "$mine" ] || [ "$(_cd_pane_owner "$owner" "$path")" = "$mine" ] || continue
+        printf '%s|%s\n' "$pid" "$cur"; exit 0
+      done <<< "$panes"
+    done
     exit 0
     ;;
   brand-pane)
@@ -196,6 +235,7 @@ case "$sub" in
           "$root/.conductor/registry.json" 2>/dev/null || echo "$b")"
     [ -n "$st" ] || st="$b"
     tmux set -p -t "$pane" @cd_branch "$b" 2>/dev/null || true
+    bash "$0" stamp-conductor "$pane" 2>/dev/null || true
     # @custom_title is stamped for EVERY engine, not just codex. Nothing in conductor reads it
     # (targeting always goes through @cd_branch); it is purely a human label for tmux configs that
     # render one. Codex needs it because codex overwrites pane_title with a generic cwd label — but
@@ -204,6 +244,22 @@ case "$sub" in
     tmux set -p -t "$pane" @custom_title "$st" 2>/dev/null || true
     tmux select-pane -t "$pane" -T "$b" 2>/dev/null || true
     tmux set -w -t "$pane" pane-border-status top 2>/dev/null || true
+    exit 0
+    ;;
+  stamp-conductor)
+    # stamp-conductor [<pane>] [<conductor-dir>] -> set @cd_conductor (the pane's owner, see
+    # "pane ownership" above). <pane> defaults to $TMUX_PANE; <conductor-dir> defaults to the
+    # .conductor above cwd. Called by brand-pane and by every path that stamps @cd_branch
+    # without it (cd-init's CD-MAIN, the session-start master stamp, cd-explainer's CD-E01).
+    pane="${1:-${TMUX_PANE:-}}"
+    { [ -n "${TMUX:-}" ] && [ -n "$pane" ]; } || exit 0
+    if [ -n "${2:-}" ]; then
+      owner="$(cd "$2" 2>/dev/null && pwd -P)"
+    else
+      owner="$(_cd_conductor_of "$(pwd -P)")"
+    fi
+    [ -n "$owner" ] || exit 0
+    tmux set -p -t "$pane" @cd_conductor "$owner" 2>/dev/null || true
     exit 0
     ;;
   relayout)
@@ -221,11 +277,14 @@ case "$sub" in
     # fall back to a title match for legacy panes. A codex explainer overwrites pane_title with its
     # cwd name, so a title-only match missed it and the two-row layout kept recurring — same root
     # cause as find-pane's matcher (origin: CD-E01 diag 2026-07-24).
+    # Ownership-scoped like find-pane: another conductor's explainer in the same window is not ours.
     exp=""
-    while IFS='|' read -r pid mark title; do
+    mine="$(_cd_conductor_of "$(pwd -P)")"
+    while IFS='|' read -r pid mark owner path title; do
+      [ -z "$mine" ] || [ "$(_cd_pane_owner "$owner" "$path")" = "$mine" ] || continue
       [ "$mark" = "CD-E01" ] && { exp="$pid"; break; }
       case "$title" in *CD-E01*) exp="$pid"; break ;; esac
-    done < <(tmux list-panes -t "$win" -F '#{pane_id}|#{@cd_branch}|#{pane_title}' 2>/dev/null)
+    done < <(tmux list-panes -t "$win" -F '#{pane_id}|#{@cd_branch}|#{@cd_conductor}|#{pane_current_path}|#{pane_title}' 2>/dev/null)
     if [ -n "$exp" ] && [ "$exp" != "$me" ]; then
       tmux join-pane -h -s "$exp" -t "$me" 2>/dev/null
       btop=$(tmux list-panes -t "$win" -F '#{pane_top}' 2>/dev/null | sort -n | tail -1)
@@ -630,7 +689,7 @@ PY
     exit 0
     ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>|composer-state <pane-id>|deliver <branch-id> <text>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|stamp-conductor [pane] [conductor-dir]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>|composer-state <pane-id>|deliver <branch-id> <text>}" >&2
     exit 2
     ;;
 esac

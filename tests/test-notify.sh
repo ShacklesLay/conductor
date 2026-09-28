@@ -197,14 +197,17 @@ rc="$(rc_of run_inject env)"
 # --- deliver: one branch id in, one verdict out -------------------------------
 run_deliver() { # run_deliver <branch> <extra-env…>
   local b="$1"; shift
-  env TMUX=fake TMUX_CALL_LOG="$TMUX_CALL_LOG" MOCK_DIR="$MOCK_DIR" CD_TMUX_SUBMIT_DELAY=0 \
+  # Run inside the fixture: find-pane only resolves panes owned by the caller's .conductor, and
+  # the mock panes below sit in the fixture project (whose cwd-derived owner is its .conductor).
+  (cd "$FIXTURE_ROOT" && env TMUX=fake TMUX_CALL_LOG="$TMUX_CALL_LOG" MOCK_DIR="$MOCK_DIR" CD_TMUX_SUBMIT_DELAY=0 \
       CD_TMUX_RETRY_DELAY=0 CD_TMUX_VERIFY_SETTLE=0 PATH="$MOCK_BIN:$PATH" "$@" \
-      bash "$SCRIPT" deliver "$b" 'heads-up'
+      bash "$SCRIPT" deliver "$b" 'heads-up')
 }
 
 reset_mock
 printf '❯ \n' > "$MOCK_DIR/screen.last"
-printf '%%7|claude|CD-LIVE|title\n%%8|bash|CD-DEAD|title\n' > "$MOCK_DIR/panes"
+# rows: pane_id|pane_current_command|@cd_branch|@cd_conductor|pane_current_path|pane_title
+printf '%%7|claude|CD-LIVE||%s|title\n%%8|bash|CD-DEAD||%s|title\n' "$FIXTURE_ROOT" "$FIXTURE_ROOT" > "$MOCK_DIR/panes"
 
 rc="$(rc_of run_deliver CD-NOSUCH)"
 [ "$rc" -eq 3 ] || fail "deliver to a branch with no pane must exit 3, got $rc"

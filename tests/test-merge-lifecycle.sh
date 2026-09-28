@@ -222,7 +222,11 @@ mkdir -p "$FAKE_BIN"
 cat > "$FAKE_BIN/tmux" <<'SH'
 #!/usr/bin/env bash
 case "${1:-}" in
-  show-options) printf '%s\n' "${FAKE_TMUX_ANCHOR:-}" ;;
+  show-options)
+    case "$*" in
+      *@cd_conductor*) printf '%s\n' "${FAKE_TMUX_OWNER:-}" ;;
+      *)               printf '%s\n' "${FAKE_TMUX_ANCHOR:-}" ;;
+    esac ;;
   set) printf 'set %s\n' "$*" >> "${FAKE_TMUX_LOG:?}" ;;
 esac
 SH
@@ -237,6 +241,14 @@ rm "$resume_cd/bindings/old-claude.json" "$resume_cd/bindings/old-codex.json"
 resolved="$(PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE \
   bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude)"
 [[ "$resolved" == "CD-CLAUDE" ]] || fail "valid pane anchor did not resolve"
+resolved="$(PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE \
+  FAKE_TMUX_OWNER="$(cd "$resume_cd" && pwd -P)" \
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude)"
+[[ "$resolved" == "CD-CLAUDE" ]] || fail "pane anchor owned by this conductor did not resolve"
+if PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE FAKE_TMUX_OWNER=/elsewhere/.conductor \
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude >/dev/null 2>&1; then
+  fail "pane anchor owned by another conductor self-healed"
+fi
 if PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR= \
   bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude >/dev/null 2>&1; then
   fail "anchorless pane self-healed"

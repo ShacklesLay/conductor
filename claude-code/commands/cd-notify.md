@@ -7,7 +7,7 @@ allowed-tools: ["Bash", "Read"]
 <!-- AUTO-GENERATED from commands-src/cd-notify.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Self id + candidate targets + repo root (for pointer resolution):
-!`S=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" self-id); echo "self: ${S%%|*}"; echo "self-label (put THIS on the wire): ${S#*|}"; echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"; echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — notify unavailable (target must be a live pane)"; fi; echo "--- repo root ---"; git rev-parse --show-toplevel 2>/dev/null || echo "(not a git repo)"`
+!`S=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" self-id); echo "self: ${S%%|*}"; echo "self-label (put THIS on the wire): ${S#*|}"; echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"; echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  conductor=#{@cd_conductor}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — notify unavailable (target must be a live pane)"; fi; echo "--- repo root ---"; git rev-parse --show-toplevel 2>/dev/null || echo "(not a git repo)"`
 
 Request: `$ARGUMENTS`
 

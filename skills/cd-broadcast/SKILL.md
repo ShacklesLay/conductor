@@ -10,7 +10,7 @@ read the output:
 
 ```bash
 echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"
-echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — broadcast unavailable; relay through the user instead"; fi
+echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  conductor=#{@cd_conductor}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — broadcast unavailable; relay through the user instead"; fi
 ```
 
 Request: `$ARGUMENTS`
