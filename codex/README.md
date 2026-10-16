@@ -35,8 +35,9 @@ jq --arg ss "$DIR/session-start.sh" --arg stop "$DIR/stop-wip-nudge.sh" \
 
 All four hooks are silent no-ops outside their trigger (`SessionStart` only resolves a valid
 branch identity; `Stop` only checks branch checkpoint freshness; `PreToolUse` only protects
-actual merge-archive edit targets; `PostToolUse` only reconciles the current branch when its
-completion report exists), so installing them machine-wide is safe.
+actual merge-archive edit targets; `PostToolUse` stamps the terminal view of an already-bound
+session and reconciles the current branch when its completion report exists), so installing
+them machine-wide is safe.
 
 ### Skill-local `scripts` symlink
 
@@ -127,12 +128,21 @@ capture for someone to eyeball.
 
 **5. Resume changes session ids.** A resumed process can receive a new session id, so its old
 `bindings/<session>.json` no longer resolves. Both SessionStart adapters recover only when the
-current session is otherwise unbound, a real master already exists, and the current tmux pane has
-a valid `@cd_branch` naming a registry branch. They then rebuild the binding and set the branch
-active. This is intentionally bounded: **only panes created by `cd-enter` (or otherwise correctly
-stamped) self-heal**. Manual launches and unlabelled panes remain unbound and require `cd-bind`;
-Conductor never guesses from pane title. `master_candidate` also no longer stamps `CD-MAIN`;
-successful `cd-init` does.
+event explicitly says `source=resume`, the current session is otherwise unbound, a real master
+already exists, and its verified terminal view has a valid `@cd_branch` naming a registry branch.
+They then rebuild the binding and set the branch active. New threads never inherit a pane's old
+branch. Manual launches and unlabelled panes remain unbound and require `cd-bind`.
+
+**6. Shared app-server environments do not identify the UI pane.** Magpie and detached Codex
+app-servers may pass their launcher's `TMUX_PANE` to unrelated threads. `session-pane.py` locates
+the UI by its session UUID (the full `@cd_session` option or the UUID at the end of Codex's title,
+including an unambiguous truncated UUID), or proves direct terminal ownership through the
+process ancestry. An ambiguous or absent view stays unstamped. Task-title text never determines
+branch identity: bindings remain authoritative. SessionStart stamps known masters and branches;
+PostToolUse retries the stamp if the UI title was not available at startup. `cd-init`, `cd-bind`
+and `cd-propose` use this same resolver. The notification gate checks foreground wrapper
+descendants so `clip-wrap → codex` works without accepting arbitrary Python workers or a
+`magpie web` server as agent terminals.
 
 ## Stop hook — wip-nudge (ported)
 

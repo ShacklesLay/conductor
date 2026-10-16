@@ -22,6 +22,7 @@ BRANCH_CONTEXT="$SCRIPT_DIR/../claude-code/scripts/branch-context.sh"
 INPUT="$(cat 2>/dev/null || true)"
 sid="$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
 cwd="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
+source="$(printf '%s' "$INPUT" | jq -r '.source // empty' 2>/dev/null || true)"
 
 # CD_ROLE=explainer (no CD_BRANCH) -> the fixed dirty-questions sidecar (CD-E01). Mirror the
 # claude session-start explainer path: bind role=explainer/branch_id=CD-E01, inject the shared
@@ -56,14 +57,26 @@ while [ -n "$d" ] && [ "$d" != "/" ]; do
 done
 [ -n "$CD_DIR" ] || exit 0
 
+# Existing masters also need a pane stamp, including CLI views of daemon sessions.
+if [ -n "$sid" ] && [ "$(jq -r '.master.session_id // empty' "$CD_DIR/registry.json" 2>/dev/null)" = "$sid" ]; then
+  bash "$SCRIPT_DIR/../claude-code/scripts/cd-tmux.sh" sync-session-pane "$sid" CD-MAIN "$CD_DIR" >/dev/null 2>&1 || true
+  exit 0
+fi
+
 # Reuse an existing binding or, after a resume changes session_id, recover from
 # cd-enter's stable tmux pane anchor. The shared resolver deliberately refuses
 # pane recovery while this session could still be master_candidate.
 branch_id="$(
   bash "$SCRIPT_DIR/../claude-code/scripts/session-branch-id.sh" \
-    "$CD_DIR" "${CD_BRANCH:-}" "$sid" 2>/dev/null || true
+    "$CD_DIR" "${CD_BRANCH:-}" "$sid" "$source" 2>/dev/null || true
 )"
-[ -n "$branch_id" ] || exit 0
+if [ -z "$branch_id" ]; then
+  # Preserve explicit sidecar/dispatch bindings; only unbound threads clear old marks.
+  if [ ! -f "$CD_DIR/bindings/$sid.json" ]; then
+    bash "$SCRIPT_DIR/../claude-code/scripts/cd-tmux.sh" clear-session-pane "$sid" >/dev/null 2>&1 || true
+  fi
+  exit 0
+fi
 
 # Auto-bind, mirroring scripts/session-start.sh. Best-effort: a failed bind still injects
 # context below, so the branch is usable even if the registry write loses a race.
@@ -77,6 +90,8 @@ if [ -n "$sid" ]; then
          "$CD_DIR/registry.json" > "$tmp" 2>/dev/null \
     && mv "$tmp" "$CD_DIR/registry.json" || rm -f "$tmp" 2>/dev/null
 fi
+
+bash "$SCRIPT_DIR/../claude-code/scripts/cd-tmux.sh" sync-session-pane "$sid" "$branch_id" "$CD_DIR" >/dev/null 2>&1 || true
 
 ctx="$(bash "$BRANCH_CONTEXT" "$branch_id" "$CD_DIR" 2>/dev/null || true)"
 [ -n "$ctx" ] || exit 0

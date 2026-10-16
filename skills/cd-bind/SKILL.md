@@ -16,8 +16,8 @@ elif [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create i
 else printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json";
   tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" --arg e "codex" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)=$e' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json";
   echo "bound this session to $B (role=branch, engine=codex)";
-  bash "$R/scripts/cd-tmux.sh" brand-pane "$B" 2>/dev/null
-  M="$(tmux display-message -p -t "${TMUX_PANE:-}" '#{@cd_branch}' 2>/dev/null || true)"
+  P="$(bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" "$B" "$D" 2>/dev/null || true)"
+  M=""; [ -z "$P" ] || M="$(tmux display-message -p -t "$P" '#{@cd_branch}' 2>/dev/null || true)"
   if [ "$M" = "$B" ]; then echo "pane branded @cd_branch=$B — find-pane can reach this session";
   elif [ -z "${TMUX:-}" ]; then echo "not in tmux — no pane to brand (expected off-tmux)";
   else echo "PANE NOT BRANDED (@cd_branch='$M'). This session stays INVISIBLE to cd-notify / cd-broadcast / cd-refresh / cd-enter's already-exists check / cd-merge's pane retirement. '$R/scripts/cd-tmux.sh' is probably missing: codex resolves shared scripts through a skill-local symlink, and cd-bind only started needing one when pane branding was added. Create it (see codex/README.md), then run: bash <conductor>/claude-code/scripts/cd-tmux.sh brand-pane $B"; fi

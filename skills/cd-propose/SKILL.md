@@ -8,7 +8,7 @@ description: "Propose a branch from THIS unbound session after designing it here
 **Step 0 — gather context.** Run and read the output:
 
 ```bash
-D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CODEX_THREAD_ID}"
+PANE="$(python3 "${CODEX_HOME:-$HOME/.codex}/skills/cd-propose/scripts/session-pane.py" "${CODEX_THREAD_ID}")"; echo "current pane: $PANE"; D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CODEX_THREAD_ID}"
 mkdir -p "$D/inbox"; echo "inbox: $(ls -1 "$D/inbox" 2>/dev/null | grep -c .) pending"; ls -1 "$D/inbox" 2>/dev/null | sed 's/^/  - /'
 if [ -n "$TMUX" ]; then P="$(bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-propose/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"
   [ -n "$P" ] && echo "master pane: ${P%%|*}" || echo "master pane: NOT FOUND — print the paste-in command instead"
@@ -46,13 +46,15 @@ Do this:
 
 2. **Write ONE file, `.conductor/inbox/<YYYY-MM-DD>-<short-slug>.md`, about 25 lines.** It is an
    adoption request, **not a draft brief**, and it does **not** copy your design.
+   Fill `pane` with the resolved `current pane` value from Step 0 (empty if unavailable);
+   do not copy an inherited `TMUX_PANE` or a literal shell expression into the request.
 
    ```markdown
    ---
    title: <inferred>
    role: <inferred>
    proposed_by: session ${CODEX_THREAD_ID}
-   pane: ${TMUX_PANE:-}
+   pane: ${PANE:-}
    date: <YYYY-MM-DD>
    design_dir: <.conductor/branches/CD-PROP/reviews/<YYYY-MM-DD>-<slug>/ or empty>
    ---

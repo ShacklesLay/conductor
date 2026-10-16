@@ -227,6 +227,7 @@ case "${1:-}" in
       *@cd_conductor*) printf '%s\n' "${FAKE_TMUX_OWNER:-}" ;;
       *)               printf '%s\n' "${FAKE_TMUX_ANCHOR:-}" ;;
     esac ;;
+  list-panes) printf '%s|999|%s|title\n' "$TMUX_PANE" "${FAKE_TMUX_SESSION:-new-claude}" ;;
   set) printf 'set %s\n' "$*" >> "${FAKE_TMUX_LOG:?}" ;;
 esac
 SH
@@ -239,28 +240,28 @@ rm "$resume_cd/bindings/old-claude.json" "$resume_cd/bindings/old-codex.json"
 # Shared resolver boundary: pane recovery requires an existing master and a real
 # registry branch. Explicit CD_BRANCH still works without tmux.
 resolved="$(PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE \
-  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude)"
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude resume)"
 [[ "$resolved" == "CD-CLAUDE" ]] || fail "valid pane anchor did not resolve"
 resolved="$(PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE \
   FAKE_TMUX_OWNER="$(cd "$resume_cd" && pwd -P)" \
-  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude)"
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude resume)"
 [[ "$resolved" == "CD-CLAUDE" ]] || fail "pane anchor owned by this conductor did not resolve"
 if PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE FAKE_TMUX_OWNER=/elsewhere/.conductor \
-  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude >/dev/null 2>&1; then
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude resume >/dev/null 2>&1; then
   fail "pane anchor owned by another conductor self-healed"
 fi
 if PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR= \
-  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude >/dev/null 2>&1; then
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude resume >/dev/null 2>&1; then
   fail "anchorless pane self-healed"
 fi
 if PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-MAIN \
-  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude >/dev/null 2>&1; then
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude resume >/dev/null 2>&1; then
   fail "CD-MAIN anchor became a branch"
 fi
 jq '.branches["CD-CLAUDE"].status = "merged"' "$resume_cd/registry.json" > "$resume_cd/registry.tmp"
 mv "$resume_cd/registry.tmp" "$resume_cd/registry.json"
 if PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE \
-  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude >/dev/null 2>&1; then
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude resume >/dev/null 2>&1; then
   fail "terminal branch self-healed"
 fi
 jq '.branches["CD-CLAUDE"].status = "blocked"' "$resume_cd/registry.json" > "$resume_cd/registry.tmp"
@@ -268,7 +269,7 @@ mv "$resume_cd/registry.tmp" "$resume_cd/registry.json"
 jq '.master.session_id = null' "$resume_cd/registry.json" > "$resume_cd/registry.tmp"
 mv "$resume_cd/registry.tmp" "$resume_cd/registry.json"
 if PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE \
-  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude >/dev/null 2>&1; then
+  bash "$REPO_ROOT/claude-code/scripts/session-branch-id.sh" "$resume_cd" "" new-claude resume >/dev/null 2>&1; then
   fail "master_candidate recovered as branch"
 fi
 explicit="$(env -u TMUX -u TMUX_PANE \
@@ -276,6 +277,15 @@ explicit="$(env -u TMUX -u TMUX_PANE \
 [[ "$explicit" == "CD-CLAUDE" ]] || fail "explicit CD_BRANCH stopped working"
 jq '.master.session_id = "master-session"' "$resume_cd/registry.json" > "$resume_cd/registry.tmp"
 mv "$resume_cd/registry.tmp" "$resume_cd/registry.json"
+
+# Starting a NEW thread under a server's old pane must not adopt that branch.
+startup_out="$(PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%9 FAKE_TMUX_ANCHOR=CD-CLAUDE \
+  env -u CD_BRANCH "$REPO_ROOT/codex/session-start.sh" <<JSON
+{"session_id":"fresh-session","cwd":"$resume","hook_event_name":"SessionStart","source":"startup"}
+JSON
+)"
+[[ -z "$startup_out" ]] || fail "new thread inherited the server's branch context"
+[[ ! -e "$resume_cd/bindings/fresh-session.json" ]] || fail "new thread was auto-bound"
 
 # Claude and Codex adapters both rebuild the new binding and inject the branch brief.
 claude_out="$(
@@ -291,7 +301,7 @@ jq -e '.role == "branch" and .branch_id == "CD-CLAUDE"' \
 [[ "$(status_of "$resume" CD-CLAUDE)" == "active" ]] || fail "Claude resume did not self-heal status"
 
 codex_out="$(
-  PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%10 FAKE_TMUX_ANCHOR=CD-CODEX \
+  PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%10 FAKE_TMUX_ANCHOR=CD-CODEX FAKE_TMUX_SESSION=new-codex \
     env -u CD_BRANCH "$REPO_ROOT/codex/session-start.sh" <<JSON
 {"session_id":"new-codex","cwd":"$resume","hook_event_name":"SessionStart","source":"resume"}
 JSON
@@ -312,7 +322,7 @@ PATH="$FAKE_BIN:$PATH" TMUX=1 TMUX_PANE=%11 FAKE_TMUX_ANCHOR=CD-BRANCH \
 {"session_id":"unknown-resume","cwd":"$candidate","hook_event_name":"SessionStart","source":"resume"}
 JSON
 [[ ! -s "$FIXTURE_ROOT/tmux.log" ]] || fail "master_candidate polluted pane anchor"
-grep -Fq 'tmux set -p -t "$TMUX_PANE" @cd_branch CD-MAIN' \
+grep -Fq 'sync-session-pane "$SID" CD-MAIN "$D"' \
   "$REPO_ROOT/commands-src/cd-init.meta.yaml" || fail "cd-init does not stamp adopted master"
 
 # Archive guards inspect actual patch targets, not prose inside an unrelated patch.

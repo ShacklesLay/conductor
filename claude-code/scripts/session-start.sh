@@ -31,7 +31,7 @@ fi
 requested_branch=""
 if [ "$ROLE" = "unbound" ]; then
   requested_branch="$(
-    bash "$SCRIPT_DIR/session-branch-id.sh" "$CD_DIR" "${CD_BRANCH:-}" "$CD_SID" \
+    bash "$SCRIPT_DIR/session-branch-id.sh" "$CD_DIR" "${CD_BRANCH:-}" "$CD_SID" "$CD_SOURCE" \
       2>/dev/null || true
   )"
 fi
@@ -49,6 +49,10 @@ fi
 
 project="$(jq -r '.project // "project"' "$CD_REGISTRY" 2>/dev/null || echo project)"
 
+if [ "$ROLE" = unbound ]; then
+  bash "$SCRIPT_DIR/cd-tmux.sh" clear-session-pane "$CD_SID" >/dev/null 2>&1 || true
+fi
+
 read_file() { [ -f "$1" ] && cat "$1" 2>/dev/null || true; }
 
 case "$ROLE" in
@@ -58,9 +62,7 @@ case "$ROLE" in
     # would corrupt a resumed branch pane's durable anchor. cd-init writes CD-MAIN
     # after it actually adopts the session as master.
     if [ "$ROLE" = "master" ]; then
-      [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] \
-        && tmux set -p -t "$TMUX_PANE" @cd_branch "CD-MAIN" 2>/dev/null \
-        && bash "$(dirname "${BASH_SOURCE[0]}")/cd-tmux.sh" stamp-conductor "$TMUX_PANE" "$CD_DIR" 2>/dev/null || true
+      bash "$SCRIPT_DIR/cd-tmux.sh" sync-session-pane "$CD_SID" CD-MAIN "$CD_DIR" >/dev/null 2>&1 || true
     fi
     snap="$(read_file "$CD_DIR/master-snapshot.md")"
     today="$(sed -n '/## Today View/,/## Wave Plan/p' "$CD_DIR/branch-map.md" 2>/dev/null || true)"
@@ -75,6 +77,7 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
     ;;
 
   branch)
+    bash "$SCRIPT_DIR/cd-tmux.sh" sync-session-pane "$CD_SID" "$BRANCH_ID" "$CD_DIR" >/dev/null 2>&1 || true
     # Branch context text lives in branch-context.sh — the ONE source of truth shared by
     # every engine's delivery path (claude SessionStart here, codex SessionStart in
     # codex/session-start.sh, plus the initial-prompt fallback). This hook's only job is

@@ -7,7 +7,7 @@ allowed-tools: ["Bash", "Read", "Write"]
 <!-- AUTO-GENERATED from commands-src/cd-propose.{body.md,meta.yaml} by sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->
 
 Context (runs before you act):
-!`D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CLAUDE_SESSION_ID}"; if [ ! -d "$D" ]; then echo "NO .conductor here — run /conductor-cc:cd-init from the master first."; else mkdir -p "$D/inbox"; echo "inbox: $(ls -1 "$D/inbox" 2>/dev/null | grep -c . ) pending request(s)"; ls -1 "$D/inbox" 2>/dev/null | sed 's/^/  - /'; b="$(jq -r '.branches[]?|select(.status=="active")|.title' "$D/registry.json" 2>/dev/null | wc -l)"; echo "active branches: ${b:-?} (you cannot see them; the master checks conflicts)"; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"; [ -n "$P" ] && echo "master pane: ${P%%|*} (notify available)" || echo "master pane: NOT FOUND — notify unavailable, you will print the command for the user to paste instead"; else echo "master pane: not in tmux — notify unavailable, print the paste-in command instead"; fi`
+!`PANE="$(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/session-pane.py" "${CLAUDE_SESSION_ID}")"; echo "current pane: $PANE"; D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CLAUDE_SESSION_ID}"; if [ ! -d "$D" ]; then echo "NO .conductor here — run /conductor-cc:cd-init from the master first."; else mkdir -p "$D/inbox"; echo "inbox: $(ls -1 "$D/inbox" 2>/dev/null | grep -c . ) pending request(s)"; ls -1 "$D/inbox" 2>/dev/null | sed 's/^/  - /'; b="$(jq -r '.branches[]?|select(.status=="active")|.title' "$D/registry.json" 2>/dev/null | wc -l)"; echo "active branches: ${b:-?} (you cannot see them; the master checks conflicts)"; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"; [ -n "$P" ] && echo "master pane: ${P%%|*} (notify available)" || echo "master pane: NOT FOUND — notify unavailable, you will print the command for the user to paste instead"; else echo "master pane: not in tmux — notify unavailable, print the paste-in command instead"; fi`
 
 Request: `$ARGUMENTS`
 
@@ -40,13 +40,15 @@ Do this:
 
 2. **Write ONE file, `.conductor/inbox/<YYYY-MM-DD>-<short-slug>.md`, about 25 lines.** It is an
    adoption request, **not a draft brief**, and it does **not** copy your design.
+   Fill `pane` with the resolved `current pane` value from Step 0 (empty if unavailable);
+   do not copy an inherited `TMUX_PANE` or a literal shell expression into the request.
 
    ```markdown
    ---
    title: <inferred>
    role: <inferred>
    proposed_by: session ${CLAUDE_SESSION_ID}
-   pane: ${TMUX_PANE:-}
+   pane: ${PANE:-}
    date: <YYYY-MM-DD>
    design_dir: <.conductor/branches/CD-PROP/reviews/<YYYY-MM-DD>-<slug>/ or empty>
    ---

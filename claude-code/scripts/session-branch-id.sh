@@ -10,6 +10,7 @@ set -uo pipefail
 CD_DIR="${1:-}"
 EXPLICIT_BRANCH="${2:-}"
 SESSION_ID="${3:-}"
+SOURCE="${4:-}"
 
 [ -d "$CD_DIR" ] && [ -f "$CD_DIR/registry.json" ] || exit 1
 
@@ -43,12 +44,16 @@ fi
 # master_candidate retains its existing "create/adopt master first" semantics.
 master_sid="$(jq -r '.master.session_id // empty' "$CD_DIR/registry.json" 2>/dev/null || true)"
 [ -n "$master_sid" ] && [ "$master_sid" != "$SESSION_ID" ] || exit 1
-[ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] || exit 1
+# A new session in a reused terminal is not a resumed branch. In particular an
+# app-server may inherit the launcher's old pane for every newly created thread.
+[ "$SOURCE" = resume ] || exit 1
+pane="$(python3 "$(dirname "$0")/session-pane.py" "$SESSION_ID")"
+[ -n "$pane" ] || exit 1
 
 # A pane stamped for ANOTHER conductor (module dirs may each hold one) carries an id that only
 # means something there — the same CD-NNN may exist here as an unrelated branch.
-pane_owner="$(tmux show-options -p -t "$TMUX_PANE" -v @cd_conductor 2>/dev/null || true)"
+pane_owner="$(tmux show-options -p -t "$pane" -v @cd_conductor 2>/dev/null || true)"
 [ -z "$pane_owner" ] || [ "$pane_owner" = "$(cd "$CD_DIR" 2>/dev/null && pwd -P)" ] || exit 1
-branch_id="$(tmux show-options -p -t "$TMUX_PANE" -v @cd_branch 2>/dev/null || true)"
+branch_id="$(tmux show-options -p -t "$pane" -v @cd_branch 2>/dev/null || true)"
 valid_branch "$branch_id" || exit 1
 printf '%s' "$branch_id"

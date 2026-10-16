@@ -17,15 +17,15 @@ substitutions:
     claude: "${CLAUDE_SESSION_ID}"
     codex: "${CODEX_THREAD_ID}"
   "@@PANE@@":
-    claude: "${TMUX_PANE:-}"
-    codex: "${TMUX_PANE:-}"
+    claude: '${PANE:-}'
+    codex: '${PANE:-}'
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-propose"
 
 claude_preamble: |
   Context (runs before you act):
-  !`D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CLAUDE_SESSION_ID}"; if [ ! -d "$D" ]; then echo "NO .conductor here — run /conductor-cc:cd-init from the master first."; else mkdir -p "$D/inbox"; echo "inbox: $(ls -1 "$D/inbox" 2>/dev/null | grep -c . ) pending request(s)"; ls -1 "$D/inbox" 2>/dev/null | sed 's/^/  - /'; b="$(jq -r '.branches[]?|select(.status=="active")|.title' "$D/registry.json" 2>/dev/null | wc -l)"; echo "active branches: ${b:-?} (you cannot see them; the master checks conflicts)"; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"; [ -n "$P" ] && echo "master pane: ${P%%|*} (notify available)" || echo "master pane: NOT FOUND — notify unavailable, you will print the command for the user to paste instead"; else echo "master pane: not in tmux — notify unavailable, print the paste-in command instead"; fi`
+  !`PANE="$(python3 "@@PLUGIN_ROOT@@/scripts/session-pane.py" "@@SID@@")"; echo "current pane: $PANE"; D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CLAUDE_SESSION_ID}"; if [ ! -d "$D" ]; then echo "NO .conductor here — run /conductor-cc:cd-init from the master first."; else mkdir -p "$D/inbox"; echo "inbox: $(ls -1 "$D/inbox" 2>/dev/null | grep -c . ) pending request(s)"; ls -1 "$D/inbox" 2>/dev/null | sed 's/^/  - /'; b="$(jq -r '.branches[]?|select(.status=="active")|.title' "$D/registry.json" 2>/dev/null | wc -l)"; echo "active branches: ${b:-?} (you cannot see them; the master checks conflicts)"; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"; [ -n "$P" ] && echo "master pane: ${P%%|*} (notify available)" || echo "master pane: NOT FOUND — notify unavailable, you will print the command for the user to paste instead"; else echo "master pane: not in tmux — notify unavailable, print the paste-in command instead"; fi`
 
   Request: `$ARGUMENTS`
 
@@ -33,7 +33,7 @@ codex_preamble: |
   **Step 0 — gather context.** Run and read the output:
 
   ```bash
-  D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CODEX_THREAD_ID}"
+  PANE="$(python3 "@@PLUGIN_ROOT@@/scripts/session-pane.py" "@@SID@@")"; echo "current pane: $PANE"; D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CODEX_THREAD_ID}"
   mkdir -p "$D/inbox"; echo "inbox: $(ls -1 "$D/inbox" 2>/dev/null | grep -c .) pending"; ls -1 "$D/inbox" 2>/dev/null | sed 's/^/  - /'
   if [ -n "$TMUX" ]; then P="$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"
     [ -n "$P" ] && echo "master pane: ${P%%|*}" || echo "master pane: NOT FOUND — print the paste-in command instead"

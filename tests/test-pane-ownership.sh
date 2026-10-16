@@ -28,7 +28,7 @@ mkdir -p "$MOCK_BIN" "$MOCK_DIR"
 printf '%s\n' \
   '#!/usr/bin/env bash' \
   'case "${1:-}" in' \
-  '  list-panes) cat "$MOCK_DIR/panes" 2>/dev/null ;;' \
+  '  list-panes) case "$*" in *@cd_session*) cat "$MOCK_DIR/session-panes" 2>/dev/null ;; *) cat "$MOCK_DIR/panes" 2>/dev/null ;; esac ;;' \
   '  set) shift; [ "$1" = -p ] && shift; [ "$1" = -t ] && { p="$2"; shift 2; }; printf "%s" "$2" > "$MOCK_DIR/opt.$p.$1" ;;' \
   '  show-options) for a; do case "$a" in @*) n="$a";; %*) p="$a";; esac; done; cat "$MOCK_DIR/opt.$p.$n" 2>/dev/null ;;' \
   'esac' > "$MOCK_BIN/tmux"
@@ -86,11 +86,14 @@ mkdir -p "$RC/branches/CD-001"; printf 'brief\n' > "$RC/branches/CD-001/brief.md
 printf '%s' CD-001 > "$MOCK_DIR/opt.%20.@cd_branch"; printf '%s' "$MC" > "$MOCK_DIR/opt.%20.@cd_conductor"
 printf '%s' CD-001 > "$MOCK_DIR/opt.%21.@cd_branch"; printf '%s' "$RC" > "$MOCK_DIR/opt.%21.@cd_conductor"
 printf '%s' CD-001 > "$MOCK_DIR/opt.%22.@cd_branch"
-got="$(PANE=%20 tm bash "$BRANCH_ID_SCRIPT" "$RC" "" s1 || true)"
+printf '%%20|999|s1|title\n' > "$MOCK_DIR/session-panes"
+got="$(PANE=%20 tm bash "$BRANCH_ID_SCRIPT" "$RC" "" s1 resume || true)"
 [ -z "$got" ] || fail "resume recovered '$got' from a pane owned by another conductor"
-got="$(PANE=%21 tm bash "$BRANCH_ID_SCRIPT" "$RC" "" s1 || true)"
+printf '%%21|999|s1|title\n' > "$MOCK_DIR/session-panes"
+got="$(PANE=%21 tm bash "$BRANCH_ID_SCRIPT" "$RC" "" s1 resume || true)"
 [ "$got" = CD-001 ] || fail "resume did not recover from a pane owned by this conductor (got '$got')"
-got="$(PANE=%22 tm bash "$BRANCH_ID_SCRIPT" "$WT/.conductor" "" s1 || true)"
+printf '%%22|999|s1|title\n' > "$MOCK_DIR/session-panes"
+got="$(PANE=%22 tm bash "$BRANCH_ID_SCRIPT" "$WT/.conductor" "" s1 resume || true)"
 [ "$got" = CD-001 ] || fail "resume did not recover from an unstamped legacy pane (got '$got')"
 
 echo "pane ownership: OK"

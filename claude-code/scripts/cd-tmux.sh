@@ -228,7 +228,7 @@ case "$sub" in
     #     colour from branch identity. Re-adding colour here would duplicate a tmux hook and
     #     reverse that refactor.
     b="${1:-}"; [ -n "$b" ] || { echo "brand-pane: branch id required" >&2; exit 2; }
-    pane="${2:-${TMUX_PANE:-}}"
+    pane="${2:-$(python3 "$(dirname "$0")/session-pane.py" "${CODEX_THREAD_ID:-${CD_SID:-${CLAUDE_SESSION_ID:-}}}")}"
     { [ -n "${TMUX:-}" ] && [ -n "$pane" ]; } || exit 0   # off-tmux: silent no-op, as elsewhere here
     root="$(_cd_proj_root)"
     st="$(jq -r --arg x "$b" '.branches[$x].stable_title // $x' \
@@ -245,6 +245,32 @@ case "$sub" in
     tmux select-pane -t "$pane" -T "$b" 2>/dev/null || true
     tmux set -w -t "$pane" pane-border-status top 2>/dev/null || true
     exit 0
+    ;;
+  sync-session-pane)
+    # A binding is authoritative; the pane is only its terminal view. Never stamp
+    # a shared server's inherited TMUX_PANE when this session has no proven view.
+    sid="${1:-}"; b="${2:-}"; owner="${3:-}"
+    [ -n "$sid" ] && [ -n "$b" ] || exit 1
+    pane="$(python3 "$(dirname "$0")/session-pane.py" "$sid")"
+    [ -n "$pane" ] || exit 1
+    bash "$0" brand-pane "$b" "$pane" || exit 1
+    tmux set -p -t "$pane" @cd_session "$sid" 2>/dev/null || exit 1
+    [ -z "$owner" ] || bash "$0" stamp-conductor "$pane" "$owner"
+    printf '%s\n' "$pane"
+    ;;
+  clear-session-pane)
+    # A terminal reused for an unbound thread must stop advertising its old branch.
+    sid="${1:-}"; [ -n "$sid" ] || exit 1
+    pane="$(python3 "$(dirname "$0")/session-pane.py" "$sid")"
+    [ -n "$pane" ] || exit 1
+    old="$(tmux show-options -p -t "$pane" -v @cd_branch 2>/dev/null || true)"
+    title="$(tmux display-message -p -t "$pane" '#{pane_title}' 2>/dev/null || true)"
+    for option in @cd_branch @cd_conductor @cd_session @custom_title; do
+      tmux set-option -p -u -t "$pane" "$option" 2>/dev/null || true
+    done
+    if [ -n "$old" ]; then
+      case "$title" in "$old"|*"[$old]"*) tmux select-pane -t "$pane" -T unbound 2>/dev/null || true ;; esac
+    fi
     ;;
   stamp-conductor)
     # stamp-conductor [<pane>] [<conductor-dir>] -> set @cd_conductor (the pane's owner, see
@@ -633,6 +659,11 @@ PY
     # command it saw and the list it checked, so a false red is distinguishable from a dead branch.
     agent_cmds="${CD_TMUX_AGENT_COMMANDS:-claude node codex}"
     ok=0; for a in $agent_cmds; do [ "$cur" = "$a" ] && { ok=1; break; }; done
+    # clip-wrap owns the foreground PTY and appears as python3. Confirm an agent
+    # below that foreground wrapper; adding all Python processes would accept workers.
+    if [ "$ok" -ne 1 ]; then
+      python3 "$(dirname "$0")/session-pane.py" is-agent "$pane" $agent_cmds && ok=1
+    fi
     if [ "$ok" -ne 1 ]; then
       printf 'NOT-DELIVERED %s: pane %s is running %s, which is not in the agent list (%s) —— 分支的 agent 已退出、只剩 shell（@cd_branch 标记比进程活得久），消息未送达。若这是启动方式特殊导致的误判，设 CD_TMUX_AGENT_COMMANDS 覆盖\n' "$b" "$pane" "$cur" "$agent_cmds" >&2
       exit 4
@@ -689,7 +720,7 @@ PY
     exit 0
     ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|stamp-conductor [pane] [conductor-dir]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>|composer-state <pane-id>|deliver <branch-id> <text>}" >&2
+    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|sync-session-pane <session-id> <branch-id> [conductor-dir]|clear-session-pane <session-id>|stamp-conductor [pane] [conductor-dir]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>|composer-state <pane-id>|deliver <branch-id> <text>}" >&2
     exit 2
     ;;
 esac

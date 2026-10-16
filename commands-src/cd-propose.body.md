@@ -27,6 +27,8 @@ Do this:
 
 2. **Write ONE file, `.conductor/inbox/<YYYY-MM-DD>-<short-slug>.md`, about 25 lines.** It is an
    adoption request, **not a draft brief**, and it does **not** copy your design.
+   Fill `pane` with the resolved `current pane` value from Step 0 (empty if unavailable);
+   do not copy an inherited `TMUX_PANE` or a literal shell expression into the request.
 
    ```markdown
    ---
