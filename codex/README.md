@@ -140,7 +140,10 @@ including an unambiguous truncated UUID), or proves direct terminal ownership th
 process ancestry. An ambiguous or absent view stays unstamped. Task-title text never determines
 branch identity: bindings remain authoritative. SessionStart stamps known masters and branches;
 PostToolUse retries the stamp if the UI title was not available at startup. `cd-init`, `cd-bind`
-and `cd-propose` use this same resolver. The notification gate checks foreground wrapper
+and `cd-propose` use this same resolver. `cd-enter` also resolves the requesting UI before
+splitting and laying out its window; an unresolved or ambiguous UI aborts without spawning,
+rather than falling back to the daemon's pane or the user's currently focused window.
+The notification gate checks foreground wrapper
 descendants so `clip-wrap → codex` works without accepting arbitrary Python workers or a
 `magpie web` server as agent terminals.
 

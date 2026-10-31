@@ -681,22 +681,26 @@ PY
     ;;
   spawn-branch)
     # spawn-branch <raw $ARGUMENTS> -> resolve branch/engine/account, split a new pane off
-    # $TMUX_PANE, title/stamp it, relayout, and launch the engine with CD_BRANCH set so
+    # the requesting session's UI, title/stamp it, relayout, and launch with CD_BRANCH so
     # the branch auto-binds + receives its brief. ONE call: a model driving cd-enter cannot drop
     # CD_BRANCH or mis-order the multi-step spawn (a codex master did exactly that when the steps
     # were inline in the command body — the pane came up as an unbound master). Prints the new
     # pane id on success. Off-tmux / unresolved id -> exit 2 (caller gives manual steps).
     S="$(bash "$0" resolve-spawn "$*")"; b="${S%%|*}"; rest="${S#*|}"; eng="${rest%%|*}"; rest="${rest#*|}"; acct="${rest%%|*}"; profile="${rest#*|}"
     [ -n "$b" ] || { echo "spawn-branch: could not resolve a branch id from '$*'" >&2; exit 2; }
-    { [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; } || { echo "spawn-branch: not in a tmux pane (TMUX_PANE unset)" >&2; exit 2; }
+    [ -n "${TMUX:-}" ] || { echo "spawn-branch: not in tmux" >&2; exit 2; }
+    # A shared app-server inherits its launch pane, not this thread's UI pane.
+    # Resolve once so split and layout stay in the same window even if focus moves.
+    anchor="$(python3 "$(dirname "$0")/session-pane.py" "${CODEX_THREAD_ID:-${CD_SID:-${CLAUDE_SESSION_ID:-}}}")" || exit 2
+    [ -n "$anchor" ] || { echo "spawn-branch: cannot uniquely locate requesting session's tmux pane; no pane created" >&2; exit 2; }
     [ -n "$eng" ] || eng="claude"
     root="$(_cd_proj_root)"
-    np="$(tmux split-window -t "$TMUX_PANE" -PF '#{pane_id}' -c "$root")" || { echo "spawn-branch: split-window failed" >&2; exit 1; }
+    np="$(tmux split-window -t "$anchor" -PF '#{pane_id}' -c "$root")" || { echo "spawn-branch: split-window failed" >&2; exit 1; }
     # Identity stamping lives in brand-pane — the SAME call cd-bind makes, so a branch is
     # findable whether it was spawned here or bound into an existing pane. Layout stays separate
     # (a new pane changes the window geometry; brand-pane must not touch layout).
     bash "$0" brand-pane "$b" "$np" 2>/dev/null || true
-    bash "$0" relayout "$TMUX_PANE" 2>/dev/null || true
+    bash "$0" relayout "$anchor" 2>/dev/null || true
     prompt='Greet in the working language of the user: state which branch you are, summarize your brief in 2-3 sentences, then wait.'
     if [ "$eng" = "codex" ]; then
       # An account arg resolves to a codex home and wins over the master's own; without one

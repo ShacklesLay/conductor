@@ -55,7 +55,8 @@ account arg are independent: `$cd-enter CD-017 codex api B` picks the API profil
   ```
 
   That single call resolves the branch id / engine / account from `$ARGUMENTS`, splits a new pane
-  off `$TMUX_PANE`, gives it an initial title + stable `@cd_branch` identity, relayouts,
+  off the requesting session's verified UI pane, gives it an initial title + stable
+  `@cd_branch` identity, relayouts,
   and launches the engine with **`CD_BRANCH` set** (plus best-effort `@custom_title` metadata for
   codex, `CLAUDE_CONFIG_DIR` for a claude account) — so the branch auto-binds and receives its
   brief. It prints the new pane id.
@@ -66,8 +67,12 @@ account arg are independent: `$cd-enter CD-017 codex api B` picks the API profil
   "Without tmux" manual steps below.)
 
   Notes:
-  - **Anchor on `$TMUX_PANE`** (this session's own pane), never the active pane — a bare
-    `split-window` would split whatever the user happens to be looking at.
+  - **Anchor on this session's actual UI pane**, resolved by `session-pane.py` from the
+    session UUID or proven direct process ancestry. A shared app-server's inherited
+    `$TMUX_PANE` can point to its launcher in a different window; do not use it or the
+    currently focused pane as a fallback. Split and relayout use the same resolved anchor.
+    If the session view is missing or ambiguous, fail before creating anything; identify
+    the intended terminal rather than guessing or starting a duplicate session.
   - `CD_BRANCH=<id>` makes the SessionStart hook **auto-bind** the new session: it injects the
     brief (invisibly — SessionStart context does not render in the UI) and **renames the
     session to the branch's stable title**. The initial prompt makes the branch introduce
@@ -139,7 +144,8 @@ account arg are independent: `$cd-enter CD-017 codex api B` picks the API profil
     window holds **>4 panes** (≈ master + >3 branches, the `CD-E01` explainer counted if present) it
     flips to a **two-row** layout: the low-traffic **master control room + explainer on the top row**,
     all task branches evened across the bottom row. Read a single pane's detail with a temporary zoom
-    (`tmux resize-pane -Z`), not by widening. To force a grid instead: `tmux select-layout -t "$TMUX_PANE" tiled`.
+    (`tmux resize-pane -Z`), not by widening. To force a grid instead, use
+    `tmux select-layout -t '<verified-pane-id>' tiled`.
   - If the branch needs **file isolation** (it overlaps an in-flight branch's files), create a
     `git worktree` first, use the worktree path for `-c`, and symlink the registry in so hooks
     still resolve the role: `ln -s <project-root>/.conductor <worktree>/.conductor`.
