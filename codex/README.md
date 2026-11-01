@@ -84,6 +84,12 @@ independently requires the branch lock and `report.approved`, validates the cano
 and completion-report digest, creates `snapshots/merges/CD-NNN.md` without overwrite, then commits
 `merged` and clears binding/lock. Editing `master-snapshot.md` has no lifecycle side effect.
 
+Reopened branches retain the first `snapshots/merges/CD-NNN.md`; later closeouts use
+`snapshots/merges/CD-NNN/<report-sha256>.md`. The core requires the latest `reopen_history`
+entry to name the previous archive's digest and `previous_status=merged`, then records the
+new relative `merge_archive_path` in the registry. Each archive remains immutable and exact
+replay stays idempotent; a conflicting record without matching reopen evidence is refused.
+
 `codex/pretooluse-mergegate.sh` is now a narrow archive guard: for `apply_patch` it inspects only
 actual patch target headers, not arbitrary prose, and rejects direct targets under the merge archive.
 The core remains the authority even if a machine-wide hook is untrusted or absent.

@@ -514,6 +514,42 @@ def binding_paths_for(conductor_dir, branch, target_branch):
     return matches
 
 
+def archive_for_merge(conductor_dir, target_branch, branch, paths, record):
+    """Keep each verified closeout immutable when a branch is explicitly reopened."""
+    legacy = os.path.join("snapshots", "merges", f"{target_branch}.md")
+    relative = branch.get("merge_archive_path", legacy)
+    round_pattern = rf"snapshots/merges/{re.escape(target_branch)}/[0-9a-f]{{64}}\.md"
+    if not isinstance(relative, str) or not (
+        relative == legacy or re.fullmatch(round_pattern, relative)
+    ):
+        raise RuntimeError(f"invalid merge archive path for {target_branch}")
+    previous = os.path.join(conductor_dir, relative)
+    if os.path.islink(previous):
+        raise RuntimeError(f"merge archive may not be a symlink: {previous}")
+    # An already-merged branch can only replay its current archive byte-for-byte.
+    if branch["status"] == "merged":
+        return previous
+    history = branch.get("reopen_history") or []
+    if not os.path.exists(previous):
+        if history or relative != legacy:
+            raise RuntimeError(f"previous merge archive missing: {previous}")
+        return previous
+    with open(previous, "rb") as f:
+        old_record = f.read()
+    if old_record == record:
+        return previous
+    last = history[-1] if isinstance(history, list) and history else None
+    digests = last.get("sha256") if isinstance(last, dict) else None
+    if not isinstance(digests, dict) or last.get("previous_status") != "merged" or (
+        digests.get("immutable_merge_archive")
+        != hashlib.sha256(old_record).hexdigest()
+    ):
+        raise RuntimeError("different merge record requires reopen evidence matching the previous archive")
+    with open(paths["report"], "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    return os.path.join(conductor_dir, "snapshots", "merges", target_branch, f"{digest}.md")
+
+
 def finalize_merge(conductor_dir, target_branch, record_path):
     """Archive first, then commit merged state; cleanup is resumable."""
     if not BRANCH_ID_RE.fullmatch(target_branch):
@@ -545,10 +581,13 @@ def finalize_merge(conductor_dir, target_branch, record_path):
 
         record = validate_merge_record(paths, target_branch)
         binding_paths = binding_paths_for(conductor_dir, branch, target_branch)
+        paths["archive"] = archive_for_merge(conductor_dir, target_branch, branch, paths, record)
         create_immutable(paths["archive"], record)
 
-        if status != "merged":
+        relative_archive = os.path.relpath(paths["archive"], conductor_dir)
+        if status != "merged" or branch.get("merge_archive_path") != relative_archive:
             branch["status"] = "merged"
+            branch["merge_archive_path"] = relative_archive
             write_atomic(registry_path, reg)
 
         for binding_path in binding_paths:

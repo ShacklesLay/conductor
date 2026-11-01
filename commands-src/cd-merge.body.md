@@ -121,6 +121,11 @@ Steps (the completion report is the only branch artifact you may read; never rea
    `Snapshot delta` lists only active unresolved items added/updated/removed during this merge.
    The default is `none`. The branch-local record is the source for an immutable deterministic
    archive at `.conductor/snapshots/merges/CD-NNN.md`.
+   For a reopened branch, the core preserves that first archive and creates each later
+   closeout under `.conductor/snapshots/merges/CD-NNN/<report-sha256>.md`. It requires
+   `reopen_history` evidence matching the previous archive and records the current archive
+   in the branch's `merge_archive_path` (relative to `.conductor`). Never remove or rewrite
+   an earlier archive to make a second merge fit.
 
 7. **Finalize through the engine-neutral core** (never edit the archive or registry by hand):
 
