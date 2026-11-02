@@ -22,7 +22,7 @@ FIXTURE="$(mktemp -d "${TMPDIR:-/tmp}/conductor-branch-context.XXXXXX")"
 trap 'rm -rf "$FIXTURE"' EXIT
 BDIR="$FIXTURE/.conductor/branches/CD-999"
 mkdir -p "$BDIR"
-printf '%s\n' '{"branches":{"CD-999":{"stale":false}}}' > "$FIXTURE/.conductor/registry.json"
+printf '%s\n' '{"branches":{"CD-999":{"stale":false,"status":"active"}}}' > "$FIXTURE/.conductor/registry.json"
 printf '%s\n' 'brief-contract-marker' > "$BDIR/brief.md"
 printf '%s\n' 'wip-checkpoint-marker' > "$BDIR/wip.md"
 printf '%s\n' 'ledger-later-evidence-marker' > "$BDIR/ledger.md"
@@ -73,4 +73,24 @@ install_links="$(awk '/^needs_scripts_link=\(/ {capture=1} capture {print} captu
 printf '%s\n' "$install_links" | grep -Eq '(^|[[:space:]()])cd-bind([[:space:]()]|$)' \
   || fail 'Codex installer does not link cd-bind to the shared branch-context.sh'
 
-printf 'PASS: branch restore carries brief+wip+ledger and flags post-wip ledger progress\n'
+# SessionStart must carry large durable records through stdin, not a single argv
+# value (Linux rejects individual arguments >=128 KiB even below total ARG_MAX).
+python3 - "$BDIR/ledger.md" <<'PY'
+import pathlib, sys
+pathlib.Path(sys.argv[1]).write_text('large-ledger-start\n' + 'evidence "quoted" \\ 中文\n' * 20000 + 'large-ledger-end\n')
+PY
+expected="$(bash "$CONTEXT" CD-999 "$FIXTURE/.conductor")"
+env -u TMUX CD_BRANCH=CD-999 bash "$REPO/codex/session-start.sh" <<JSON > "$FIXTURE/hook.json"
+{"session_id":"large-context-session","cwd":"$FIXTURE","source":"startup"}
+JSON
+printf '%s' "$expected" > "$FIXTURE/expected.txt"
+python3 - "$FIXTURE" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+actual = json.loads((p / 'hook.json').read_text())['hookSpecificOutput']
+assert actual['hookEventName'] == 'SessionStart'
+assert actual['additionalContext'] == (p / 'expected.txt').read_text()
+assert (p / '.conductor/bindings/large-context-session.json').exists()
+PY
+
+printf 'PASS: branch restore carries brief+wip+ledger, flags later evidence and injects large context losslessly\n'

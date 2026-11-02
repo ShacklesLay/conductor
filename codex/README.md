@@ -16,6 +16,11 @@ So each adapter remains a thin event shim. Shared behavior lives under
 SessionStart envelope, while `posttooluse-sync.sh` delegates the guarded registry transition to
 the shared registry helper.
 
+SessionStart serializes restored context through stdin, so large branch ledgers do not
+hit the operating system's per-argument size limit. Regression:
+`bash tests/test-branch-context.sh` verifies the complete context, including Unicode and
+quoted text, survives the real hook envelope without truncation.
+
 ## Install
 
 codex reads hooks from the codex home, not from the project, so this is a one-time machine setup:

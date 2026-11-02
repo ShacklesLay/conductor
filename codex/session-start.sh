@@ -43,8 +43,8 @@ if [ -z "${CD_BRANCH:-}" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
   fi
   xctx="$(bash "$SCRIPT_DIR/../claude-code/scripts/explainer-context.sh" 2>/dev/null || true)"
   [ -n "$xctx" ] || exit 0
-  jq -nc --arg c "$xctx" \
-    '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}' 2>/dev/null || exit 0
+  printf '%s' "$xctx" | jq -Rsc \
+    '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:.}}' 2>/dev/null || exit 0
   exit 0
 fi
 
@@ -96,8 +96,9 @@ bash "$SCRIPT_DIR/../claude-code/scripts/cd-tmux.sh" sync-session-pane "$sid" "$
 ctx="$(bash "$BRANCH_CONTEXT" "$branch_id" "$CD_DIR" 2>/dev/null || true)"
 [ -n "$ctx" ] || exit 0
 
-# codex mirrors Claude Code's SessionStart output contract (its own source says so).
-jq -nc --arg c "$ctx" \
-  '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}' 2>/dev/null \
+# Keep the full context off argv: a long branch ledger can exceed the OS's
+# per-argument size limit, silently leaving a bound session without its brief.
+printf '%s' "$ctx" | jq -Rsc \
+  '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:.}}' 2>/dev/null \
   || exit 0
 exit 0
