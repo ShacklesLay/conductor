@@ -12,9 +12,9 @@ Antigravity CLI (`agy`) is the primary Conductor engine alongside Codex (`codex`
 
 | Event | Script | Purpose |
 |---|---|---|
-| `SessionStart` | `antigravity/session-start.sh` | Auto-bind `CD_BRANCH` / `CD_ROLE=explainer`, sync Orca tab stamp, inject `branch-context.sh` / `explainer-context.sh` via `injectSteps` |
-| `PreToolUse` | `antigravity/pretooluse-guard.sh` | Enforce master/branch firewalls (`write_file`, `edit_file`, `run_command`); emits `{"decision":"ask"}` on pass-through so `--dangerously-skip-permissions` auto-approves while interactive mode prompts normally |
-| `PostToolUse` | `antigravity/posttooluse-sync.sh` | Sync Orca/tmux pane stamps, refresh `branches.md` on `registry.json` writes, auto-run `mark-report-ready` when `completion-report.md` is written |
+| `SessionStart` | `antigravity/session-start.sh` | Auto-bind `CD_BRANCH` / `CD_ROLE=explainer` / `CD_ROLE=secretary`, enforce `[CD-NNN]` Orca tab title, inject `branch-context.sh` / `explainer-context.sh` / `secretary-context.sh` via `injectSteps` |
+| `PreToolUse` | `antigravity/pretooluse-guard.sh` | Enforce master/branch/secretary firewalls (`write_file`, `edit_file`, `run_command` via `secretary_cmd_guard.py`); emits `{"decision":"ask"}` on pass-through so `--dangerously-skip-permissions` auto-approves while interactive mode prompts normally |
+| `PostToolUse` | `antigravity/posttooluse-sync.sh` | Sync Orca tab stamps, refresh `branch-map.md` on `registry.json` writes, auto-run `mark-report-ready` when `completion-report.md` is written |
 | `Stop` | `antigravity/stop-wip-nudge.sh` | Delegate to `wip-nudge.sh agy` to nudge `wip.md` checkpointing after >= 20 mutating tool calls |
 
 ## Install
