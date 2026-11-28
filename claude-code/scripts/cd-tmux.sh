@@ -48,6 +48,49 @@ _cd_pane_owner() {
   if [ -n "${1:-}" ]; then printf '%s' "$1"; else _cd_conductor_of "${2:-}"; fi
 }
 
+_cd_use_orca() {
+  [ "${CD_ORCA_DISABLE:-0}" = "1" ] && return 1
+  [ "${CD_RUNTIME_BACKEND:-}" = "orca" ] && return 0
+  [ "${CD_RUNTIME_BACKEND:-}" = "tmux" ] && return 1
+  [ -n "${TMUX:-}" ] && return 1
+  if [ -z "${ORCA_PANE_KEY:-}${ORCA_TERMINAL_HANDLE:-}" ] && [ "${TERM_PROGRAM:-}" != "Orca" ]; then
+    return 1
+  fi
+  local wt="${ORCA_WORKTREE_ID:-}"
+  case "$wt" in
+    *::*)
+      local wt_path="${wt#*::}" cwd_real wt_real cd_parent cd_wt
+      wt_path="${wt_path%%::*}"
+      cwd_real="$(pwd -P 2>/dev/null || pwd)"
+      wt_real="$(cd "$wt_path" 2>/dev/null && pwd -P || printf '%s' "$wt_path")"
+      case "$cwd_real" in "$wt_real"|"$wt_real"/*) return 0 ;; esac
+      case "$wt_real" in "$cwd_real"|"$cwd_real"/*) return 0 ;; esac
+      cd_parent="$(_cd_conductor_of "$cwd_real")"
+      if [ -n "$cd_parent" ]; then
+        cd_wt="$(_cd_conductor_of "$wt_real")"
+        [ -n "$cd_wt" ] && [ "$cd_wt" = "$cd_parent" ] && return 0
+      fi
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+_cd_session_id() {
+  if [ -n "${CD_SID:-}" ]; then printf '%s' "$CD_SID"; return 0; fi
+  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_CODE_SESSION_ID"; return 0; fi
+  if [ -n "${CLAUDE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_SESSION_ID"; return 0; fi
+  if [ -n "${CODEX_THREAD_ID:-}" ]; then printf '%s' "$CODEX_THREAD_ID"; return 0; fi
+  if [ -n "${ANTIGRAVITY_SOURCE_METADATA:-}" ]; then
+    python3 -c 'import json,os
+try:
+  d=json.loads(os.environ.get("ANTIGRAVITY_SOURCE_METADATA",""))
+  print(((d.get("tool") or {}).get("conversationId") or d.get("conversationId") or "").strip(), end="")
+except Exception:
+  pass' 2>/dev/null
+  fi
+}
+
 # --- delivery verification ----------------------------------------------------
 # WHY: `tmux send-keys` returns 0 whenever *tmux* accepted the keystrokes. It says
 # nothing about whether the target TUI SUBMITTED them, and the gap is real: with the
@@ -165,6 +208,9 @@ sub="${1:-}"; [ "$#" -gt 0 ] && shift
 
 case "$sub" in
   find-pane)
+    if _cd_use_orca; then
+      exec python3 "$(dirname "$0")/cd-orca.py" find-pane "$@"
+    fi
     # find-pane <branch-id> -> prints "<pane_id>|<pane_current_command>" for that branch's pane.
     # Prints nothing on no match / off-tmux.
     #
@@ -206,6 +252,9 @@ case "$sub" in
     exit 0
     ;;
   brand-pane)
+    if _cd_use_orca; then
+      exec python3 "$(dirname "$0")/cd-orca.py" brand-pane "$@"
+    fi
     # brand-pane <branch-id> [<pane>] -> stamp conductor's IDENTITY metadata onto a pane.
     # <pane> defaults to $TMUX_PANE (the caller's own pane) — that default is what lets cd-bind
     # brand the session it is running in without the command body knowing any tmux syntax.
@@ -247,6 +296,9 @@ case "$sub" in
     exit 0
     ;;
   sync-session-pane)
+    if _cd_use_orca; then
+      exec python3 "$(dirname "$0")/cd-orca.py" sync-session-pane "$@"
+    fi
     # A binding is authoritative; the pane is only its terminal view. Never stamp
     # a shared server's inherited TMUX_PANE when this session has no proven view.
     sid="${1:-}"; b="${2:-}"; owner="${3:-}"
@@ -259,6 +311,9 @@ case "$sub" in
     printf '%s\n' "$pane"
     ;;
   clear-session-pane)
+    if _cd_use_orca; then
+      exec python3 "$(dirname "$0")/cd-orca.py" clear-session-pane "$@"
+    fi
     # A terminal reused for an unbound thread must stop advertising its old branch.
     sid="${1:-}"; [ -n "$sid" ] || exit 1
     pane="$(python3 "$(dirname "$0")/session-pane.py" "$sid")"
@@ -273,6 +328,9 @@ case "$sub" in
     fi
     ;;
   stamp-conductor)
+    if _cd_use_orca; then
+      exec python3 "$(dirname "$0")/cd-orca.py" stamp-conductor "$@"
+    fi
     # stamp-conductor [<pane>] [<conductor-dir>] -> set @cd_conductor (the pane's owner, see
     # "pane ownership" above). <pane> defaults to $TMUX_PANE; <conductor-dir> defaults to the
     # .conductor above cwd. Called by brand-pane and by every path that stamps @cd_branch
@@ -291,7 +349,8 @@ case "$sub" in
   relayout)
     # relayout <master-pane> -> adaptive layout. >4 panes in the window => two-row
     # (master + CD-E01 explainer top, branch panes evened across bottom); <=4 =>
-    # even-horizontal columns. No-op off-tmux / on resolution failure.
+    # even-horizontal columns. No-op in Orca / off-tmux / on resolution failure.
+    _cd_use_orca && exit 0
     me="${1:-}"; [ -n "$me" ] || exit 0
     [ -n "${TMUX:-}" ] || exit 0
     win=$(tmux display-message -p -t "$me" '#{window_id}' 2>/dev/null) || exit 0
@@ -376,17 +435,23 @@ case "$sub" in
     # The account field therefore carries a CLAUDE_CONFIG_DIR or a CODEX_HOME depending on
     # the engine, and spawn-branch exports whichever one matches.
     raw="$*"
-    b=""; eng=""; acct_raw=""; profile=""
+    b=""; eng=""; acct_raw=""; profile=""; skip_next=0
     for tok in $raw; do
+      if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
+      case "$tok" in
+        --workspace|--ws) skip_next=1; continue ;;
+        --workspace=*|--ws=*|--worktree|--new-workspace|--here|--same-workspace) continue ;;
+      esac
       if [ -z "$b" ]; then b="$tok"; continue; fi
       case "$tok" in
+        agy|antigravity) eng="agy" ;;
         claude|codex) eng="$tok" ;;
         api|chatgpt) profile="$tok" ;;
         aigw) profile="api" ;;
         *) [ -z "$acct_raw" ] && acct_raw="$tok" ;;
       esac
     done
-    [ -n "$eng" ] || eng="claude"
+    [ -n "$eng" ] || eng="agy"
     if [ "$eng" = "codex" ]; then
       [ -n "$profile" ] || profile="chatgpt"
     else
@@ -396,6 +461,8 @@ case "$sub" in
     if [ -n "$acct_raw" ]; then
       if [ "$eng" = "codex" ]; then
         acct="$(bash "${BASH_SOURCE[0]}" resolve-account "$acct_raw" "${CODEX_HOME:-$HOME/.codex}")"
+      elif [ "$eng" = "agy" ]; then
+        acct="$(bash "${BASH_SOURCE[0]}" resolve-account "$acct_raw" "${AGY_CONFIG_DIR:-$HOME/.gemini/config}")"
       else
         acct="$(bash "${BASH_SOURCE[0]}" resolve-account "$acct_raw")"
       fi
@@ -469,7 +536,9 @@ case "$sub" in
     # finding. Refusing to send would have destroyed the signal; mislabelling it destroyed the
     # provenance. Only the provenance needed fixing.
     if [ -n "${CD_BRANCH:-}" ]; then printf '%s|%s\n' "$CD_BRANCH" "$CD_BRANCH"; exit 0; fi
-    sid="${CLAUDE_CODE_SESSION_ID:-}"
+    if [ "${CD_ROLE:-}" = "secretary" ]; then printf 'CD-S01|CD-S01 (secretary)\n'; exit 0; fi
+    if [ "${CD_ROLE:-}" = "explainer" ]; then printf 'CD-E01|CD-E01 (explainer)\n'; exit 0; fi
+    sid="$(_cd_session_id)"
     reg="$(_cd_proj_root)/.conductor/registry.json"
     if [ -n "$sid" ] && [ -f "$reg" ]; then
       ms=$(jq -r '.master.session_id // empty' "$reg" 2>/dev/null) || ms=""
@@ -477,26 +546,11 @@ case "$sub" in
 print(json.load(open(sys.argv[1])).get("master",{}).get("session_id") or "")' "$reg" 2>/dev/null) || ms=""
       [ -n "$ms" ] && [ "$sid" = "$ms" ] && { printf 'master|master\n'; exit 0; }
     fi
-    # BINDINGS FALLBACK (2026-08-25). A session bound by /cd-bind — rather than spawned by
-    # cd-enter — has NO CD_BRANCH in its environment: cd-bind can only write a file, it cannot
-    # set the env of an already-running process. Without this branch such a session signs every
-    # notify `unbound`, even though .conductor/bindings/<sid>.json states exactly which branch it
-    # is and cd-complete / session-branch-id.sh / pretooluse-guard.sh all read that same file and
-    # DO recognise it. Real case: CD-164 (claude launched by hand in a pre-existing pane, then
-    # /cd-bind CD-164) shipped a notify carrying real evidence stamped "非 master 口径".
-    # Two halves of conductor were reading two different identity sources; this aligns them with
-    # the order GOVERNANCE.md already documents (CD_BRANCH first, else the binding file).
-    #
-    # STILL FAIL-CLOSED, in two ways:
-    #  - bindings/ is written only by cd-bind / cd-enter / session-start, so a session conductor
-    #    knows nothing about cannot mint an identity here — the 2026-08-12 forged-master hole
-    #    stays shut.
-    #  - a binding claiming role=master is NOT honoured: master is proven by registry
-    #    .master.session_id above and nowhere else. A stale master binding therefore
-    #    under-claims (prints unbound) instead of over-claiming.
     if [ -n "$sid" ]; then
       bnd="$(_cd_proj_root)/.conductor/bindings/$sid.json"
       if [ -f "$bnd" ]; then
+        role=$(jq -r '.role // empty' "$bnd" 2>/dev/null) || role=""
+        if [ "$role" = "secretary" ]; then printf 'CD-S01|CD-S01 (secretary)\n'; exit 0; fi
         bid=$(jq -r 'select((.role // "") | . == "branch" or . == "explainer") | .branch_id // empty' "$bnd" 2>/dev/null) || bid=""
         [ -n "$bid" ] || bid=$(python3 -c 'import json,sys
 d=json.load(open(sys.argv[1]))
@@ -639,6 +693,7 @@ PY
     # immutable archive — the archive now contains a sentence that was never true. Taking a
     # BRANCH ID (not a pane id) and collapsing the whole chain into one verdict makes the
     # skipped-step failure structurally unavailable instead of merely discouraged.
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" deliver "$@"
     b="${1:-}"; [ -n "$b" ] || { echo "deliver: branch id required (usage: deliver <CD-NNN|master> <text…>)" >&2; exit 2; }
     shift
     msg="$*"; [ -n "$msg" ] || { echo "deliver: message required" >&2; exit 2; }
@@ -653,11 +708,11 @@ PY
     # injecting there types the notify at a bash prompt, which runs it as a command and drops
     # it. The stamp outliving the process is exactly how a dead branch keeps looking reachable.
     # The allowlist is the process name a live agent pane reports (claude / its node launcher /
-    # codex). CD_TMUX_AGENT_COMMANDS widens it for an unusual launcher — e.g. starting claude by
+    # codex / agy). CD_TMUX_AGENT_COMMANDS widens it for an unusual launcher — e.g. starting claude by
     # its version-pinned binary path makes tmux report "2.1.233" — so an odd setup costs a
     # loud false failure and an env var, never a silent one. The failure text names both the
     # command it saw and the list it checked, so a false red is distinguishable from a dead branch.
-    agent_cmds="${CD_TMUX_AGENT_COMMANDS:-claude node codex}"
+    agent_cmds="${CD_TMUX_AGENT_COMMANDS:-claude node codex agy antigravity}"
     ok=0; for a in $agent_cmds; do [ "$cur" = "$a" ] && { ok=1; break; }; done
     # clip-wrap owns the foreground PTY and appears as python3. Confirm an agent
     # below that foreground wrapper; adding all Python processes would accept workers.
@@ -680,20 +735,19 @@ PY
     exit 0
     ;;
   spawn-branch)
-    # spawn-branch <raw $ARGUMENTS> -> resolve branch/engine/account, split a new pane off
-    # the requesting session's UI, title/stamp it, relayout, and launch with CD_BRANCH so
-    # the branch auto-binds + receives its brief. ONE call: a model driving cd-enter cannot drop
-    # CD_BRANCH or mis-order the multi-step spawn (a codex master did exactly that when the steps
-    # were inline in the command body — the pane came up as an unbound master). Prints the new
-    # pane id on success. Off-tmux / unresolved id -> exit 2 (caller gives manual steps).
+    # spawn-branch <raw $ARGUMENTS> -> resolve branch/engine/account, open a new Orca tab
+    # (or split a tmux pane), title/stamp it, and launch with CD_BRANCH so the branch
+    # auto-binds + receives its brief. ONE call: a model driving cd-enter cannot drop
+    # CD_BRANCH or mis-order the multi-step spawn. Prints the new handle/pane id on success.
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" spawn-branch "$@"
     S="$(bash "$0" resolve-spawn "$*")"; b="${S%%|*}"; rest="${S#*|}"; eng="${rest%%|*}"; rest="${rest#*|}"; acct="${rest%%|*}"; profile="${rest#*|}"
     [ -n "$b" ] || { echo "spawn-branch: could not resolve a branch id from '$*'" >&2; exit 2; }
-    [ -n "${TMUX:-}" ] || { echo "spawn-branch: not in tmux" >&2; exit 2; }
+    [ -n "${TMUX:-}" ] || { echo "spawn-branch: not in orca or tmux" >&2; exit 2; }
     # A shared app-server inherits its launch pane, not this thread's UI pane.
     # Resolve once so split and layout stay in the same window even if focus moves.
     anchor="$(python3 "$(dirname "$0")/session-pane.py" "${CODEX_THREAD_ID:-${CD_SID:-${CLAUDE_SESSION_ID:-}}}")" || exit 2
     [ -n "$anchor" ] || { echo "spawn-branch: cannot uniquely locate requesting session's tmux pane; no pane created" >&2; exit 2; }
-    [ -n "$eng" ] || eng="claude"
+    [ -n "$eng" ] || eng="agy"
     root="$(_cd_proj_root)"
     np="$(tmux split-window -t "$anchor" -PF '#{pane_id}' -c "$root")" || { echo "spawn-branch: split-window failed" >&2; exit 1; }
     # Identity stamping lives in brand-pane — the SAME call cd-bind makes, so a branch is
@@ -707,6 +761,8 @@ PY
       # the master's CODEX_HOME is forwarded (the dual-home trap in Notes).
       ch="${acct:-${CODEX_HOME:-}}"
       tmux send-keys -t "$np" "CD_BRANCH='$b'${ch:+ CODEX_HOME='$ch'} codex --profile '$profile' --dangerously-bypass-hook-trust \"$prompt\"" Enter
+    elif [ "$eng" = "agy" ]; then
+      tmux send-keys -t "$np" "CD_BRANCH='$b'${acct:+ AGY_CONFIG_DIR='$acct'} agy --dangerously-skip-permissions -i \"$prompt\"" Enter
     else
       # Name the session on the command line as well as through the SessionStart hook's
       # sessionTitle. The hook path still sets the terminal/UI title, but as of 2026-08-15 it
@@ -723,8 +779,127 @@ PY
     printf '%s\n' "$np"
     exit 0
     ;;
+  session-id)
+    _cd_session_id
+    exit 0
+    ;;
+  probe-env)
+    if _cd_use_orca; then
+      exec python3 "$(dirname "$0")/cd-orca.py" probe-env
+    elif [ -n "${TMUX:-}" ]; then
+      echo "tmux"
+    else
+      echo "none"
+    fi
+    exit 0
+    ;;
+  list-panes)
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" list-panes "$@"
+    [ -n "${TMUX:-}" ] && tmux list-panes -s -F '#{pane_id}|#{@cd_branch}|#{pane_current_command}|#{pane_title}' 2>/dev/null || true
+    exit 0
+    ;;
+  status)
+    exec python3 "$(dirname "$0")/cd-orca.py" status "$@"
+    ;;
+  federation)
+    exec python3 "$(dirname "$0")/cd-orca.py" federation "$@"
+    ;;
+  notify)
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" notify "$@"
+    echo "notify: Orca runtime not detected — use legacy tmux deliver flow (see docs/legacy-tmux.md)" >&2
+    exit 2
+    ;;
+  escalate)
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" escalate "$@"
+    echo "escalate: Orca runtime not detected — report [DECISION_NEEDED] to master/user manually" >&2
+    exit 2
+    ;;
+  spawn-secretary)
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" spawn-secretary "$@"
+    echo "spawn-secretary: not in Orca — open a terminal and run: CD_ROLE=secretary agy --dangerously-skip-permissions" >&2
+    exit 2
+    ;;
+  focus-branch)
+    b="${1:-}"; [ -n "$b" ] || { echo "focus-branch: branch id required" >&2; exit 2; }
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" focus-branch "$b"
+    if [ -n "${TMUX:-}" ]; then
+      pane="$(bash "$0" find-pane "$b" 2>/dev/null | cut -d'|' -f1)"
+      [ -n "$pane" ] && tmux select-pane -t "$pane" 2>/dev/null || true
+    fi
+    exit 0
+    ;;
+  spawn-explainer)
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" spawn-explainer "$@"
+    [ -n "${TMUX:-}" ] || { echo "spawn-explainer: not in orca or tmux" >&2; exit 2; }
+    eng="agy"; profile="chatgpt"; acct=""
+    for tok in $*; do
+      case "$tok" in
+        agy|antigravity) eng="agy" ;;
+        codex) eng="codex" ;;
+        claude) eng="claude" ;;
+        api|chatgpt) profile="$tok" ;;
+        aigw) profile="api" ;;
+        *) [ -z "$acct" ] && acct="$tok" ;;
+      esac
+    done
+    anchor="$(python3 "$(dirname "$0")/session-pane.py" "${CODEX_THREAD_ID:-${CD_SID:-${CLAUDE_SESSION_ID:-}}}")" || exit 2
+    [ -n "$anchor" ] || { echo "spawn-explainer: cannot uniquely locate requesting session's tmux pane" >&2; exit 2; }
+    root="$(_cd_proj_root)"
+    np="$(tmux split-window -t "$anchor" -PF '#{pane_id}' -c "$root")" || { echo "spawn-explainer: split-window failed" >&2; exit 1; }
+    bash "$0" brand-pane "CD-E01" "$np" 2>/dev/null || true
+    bash "$0" relayout "$anchor" 2>/dev/null || true
+    prompt='Greet briefly in the user working language: introduce yourself as the Conductor Explainer (CD-E01), list your capabilities in 1-2 sentences, and wait for questions.'
+    if [ "$eng" = "codex" ]; then
+      resolved=""
+      [ -n "$acct" ] && resolved="$(bash "$0" resolve-account "$acct" "${CODEX_HOME:-$HOME/.codex}")"
+      ch="${resolved:-${CODEX_HOME:-}}"
+      tmux send-keys -t "$np" "CD_BRANCH='CD-E01'${ch:+ CODEX_HOME='$ch'} codex --profile '$profile' --dangerously-bypass-hook-trust \"$prompt\"" Enter
+    elif [ "$eng" = "claude" ]; then
+      resolved=""
+      [ -n "$acct" ] && resolved="$(bash "$0" resolve-account "$acct")"
+      tmux send-keys -t "$np" "CD_BRANCH='CD-E01'${resolved:+ CLAUDE_CONFIG_DIR='$resolved'} claude -n '[CD-E01] Explainer' \"$prompt\"" Enter
+    else
+      resolved=""
+      [ -n "$acct" ] && resolved="$(bash "$0" resolve-account "$acct" "${AGY_CONFIG_DIR:-$HOME/.gemini/config}")"
+      tmux send-keys -t "$np" "CD_BRANCH='CD-E01'${resolved:+ AGY_CONFIG_DIR='$resolved'} agy --dangerously-skip-permissions -i \"$prompt\"" Enter
+    fi
+    printf '%s\n' "$np"
+    exit 0
+    ;;
+  retire-branch)
+    [ "$#" -gt 0 ] || { echo "retire-branch: branch id or --prune-merged required" >&2; exit 2; }
+    _cd_use_orca && exec python3 "$(dirname "$0")/cd-orca.py" retire-branch "$@"
+    [ -n "${TMUX:-}" ] || exit 0
+    targets=()
+    prune=0
+    for arg in "$@"; do
+      if [ "$arg" = "--prune-merged" ]; then prune=1; else targets+=("$arg"); fi
+    done
+    if [ "$prune" -eq 1 ]; then
+      root="$(_cd_proj_root)"
+      while IFS= read -r mid; do
+        [ -n "$mid" ] && targets+=("$mid")
+      done < <(jq -r '.branches | to_entries[] | select(.value.status=="merged" or .value.status=="rejected" or .value.status=="archived") | .key' "$root/.conductor/registry.json" 2>/dev/null || true)
+    fi
+    for b in "${targets[@]}"; do
+      line="$(bash "$0" find-pane "$b")"
+      pane="${line%%|*}"; cur="${line##*|}"
+      [ -n "$pane" ] || { echo "no pane for $b — nothing to retire"; continue; }
+      agent_cmds="${CD_TMUX_AGENT_COMMANDS:-claude node codex agy antigravity}"
+      ok=0; for a in $agent_cmds; do [ "$cur" = "$a" ] && { ok=1; break; }; done
+      [ "$ok" -eq 1 ] || python3 "$(dirname "$0")/session-pane.py" is-agent "$pane" $agent_cmds && ok=1
+      if [ "$ok" -eq 1 ]; then
+        tmux send-keys -t "$pane" -l -- '/exit' 2>/dev/null || true
+        tmux send-keys -t "$pane" Enter 2>/dev/null || true
+        sleep 0.5
+      fi
+      tmux kill-pane -t "$pane" 2>/dev/null || true
+      printf 'RETIRED %s %s\n' "$b" "$pane"
+    done
+    exit 0
+    ;;
   *)
-    echo "usage: cd-tmux.sh {find-pane <branch-id>|brand-pane <branch-id> [pane]|sync-session-pane <session-id> <branch-id> [conductor-dir]|clear-session-pane <session-id>|stamp-conductor [pane] [conductor-dir]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|inject-message <pane-id> <text>|composer-state <pane-id>|deliver <branch-id> <text>}" >&2
+    echo "usage: cd-tmux.sh {session-id|probe-env|federation|status [--all] [--json]|list-panes [--all]|focus-branch <target>|find-pane <target>|brand-pane <branch-id> [pane]|sync-session-pane <session-id> <branch-id> [conductor-dir]|clear-session-pane <session-id>|stamp-conductor [pane] [conductor-dir]|relayout <master-pane>|resolve-account <arg>|resolve-spawn <args>|spawn-branch <args>|spawn-explainer [args]|spawn-secretary [args]|retire-branch [--prune-merged] [<branch-id>...]|self-id|notify-check <text>|notify-log <from> <to> <ptr> <msg>|notify <args>|escalate <args>|inject-message <pane-id> <text>|composer-state <pane-id>|deliver <target> <text>}" >&2
     exit 2
     ;;
 esac

@@ -1,6 +1,6 @@
 interface:
   display_name: Cross-branch Notify
-  short_description: Live one-way pointer heads-up.
-  default_prompt: Use $cd-notify to send a running peer branch a one-way, pointer-only heads-up (a real commit or on-disk path), never raw payload.
+  short_description: Orca mailbox notify & broadcast.
+  default_prompt: Use $cd-notify <CD-NNN|proj/CD-NNN|secretary|--all-active> "<msg>" to send an Orca-native mailbox heads-up (pointer preferred; long pointer-less dumps rejected).
 policy:
   allow_implicit_invocation: true

@@ -170,7 +170,7 @@ for engine in codex claude; do
     fi
     lock="$project/.conductor/.merge-lock"
     if [ "$kind" = incomplete ]; then
-      printf '%s' "$out" | grep -Fq 'PREFLIGHT FAILED' \
+      grep -Fq 'PREFLIGHT FAILED' <<<"$out" \
         || { printf '%s\n' "$out" >&2; fail "$engine: incomplete report did not fail preflight"; }
       [ ! -e "$lock" ] \
         || fail "$engine: PREFLIGHT FAILED still took the merge lock"
@@ -178,10 +178,10 @@ for engine in codex claude; do
         || fail "$engine: PREFLIGHT FAILED still advanced lifecycle state"
       [ ! -e "$project/.conductor/branches/CD-999/report.approved" ] \
         || fail "$engine: PREFLIGHT FAILED produced an approval sentinel"
-      printf '%s' "$out" | grep -Fq 'completion-report.md (CD-999)' \
+      grep -Fq 'completion-report.md (CD-999)' <<<"$out" \
         && fail "$engine: PREFLIGHT FAILED still handed the report to the merge session"
     else
-      printf '%s' "$out" | grep -Fq 'completion-report.md (CD-999)' \
+      grep -Fq 'completion-report.md (CD-999)' <<<"$out" \
         || { printf '%s\n' "$out" >&2; fail "$engine: complete report did not reach begin-merge"; }
       [ "$(cat "$lock" 2>/dev/null)" = CD-999 ] \
         || fail "$engine: lock not held by CD-999 after a passing preflight"
@@ -194,7 +194,7 @@ done
 # An unresolvable plugin root must be loud and must not take the lock either.
 project="$(make_e2e_project claude-unresolved complete)"
 out="$(cd "$project" && CLAUDE_PLUGIN_ROOT="" bash "$FIXTURE_ROOT/step0.claude.sh" 2>&1)"
-printf '%s' "$out" | grep -Fq 'PLUGIN ROOT UNRESOLVED' \
+grep -Fq 'PLUGIN ROOT UNRESOLVED' <<<"$out" \
   || { printf '%s\n' "$out" >&2; fail "unresolvable plugin root fails silently"; }
 [ ! -e "$project/.conductor/.merge-lock" ] \
   || fail "unresolvable plugin root still took the merge lock"

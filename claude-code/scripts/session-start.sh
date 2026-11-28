@@ -22,10 +22,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # branches//* and hard-denied the explainer write access to its own .conductor/branches/CD-E01/
 # workspace. role stays "explainer" (the case dispatch below + the Stop nudge key off role, not
 # branch_id), so this only fixes the guard's allow-pattern without making the explainer a branch.
-if [ "$ROLE" = "unbound" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
+if { [ "$ROLE" = "unbound" ] || [ "$ROLE" = "master_candidate" ]; } && [ "${CD_ROLE:-}" = "explainer" ]; then
+  mkdir -p "$CD_DIR/bindings" 2>/dev/null || true
   if printf '{"session_id":"%s","role":"explainer","branch_id":"CD-E01"}\n' "$CD_SID" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null; then
-    ROLE="explainer"
+    ROLE="explainer"; BRANCH_ID="CD-E01"
   fi
+fi
+
+if { [ "$ROLE" = "unbound" ] || [ "$ROLE" = "master_candidate" ] || [ "$ROLE" = "secretary" ]; } && { [ "${CD_ROLE:-}" = "secretary" ] || [ "${CD_BRANCH:-}" = "CD-S01" ]; }; then
+  mkdir -p "$CD_DIR/bindings" "$CD_DIR/branches/CD-S01" 2>/dev/null || true
+  if [ -n "$CD_SID" ] && [ ! -f "$CD_DIR/bindings/$CD_SID.json" ]; then
+    printf '{"session_id":"%s","role":"secretary","branch_id":"CD-S01"}\n' "$CD_SID" > "$CD_DIR/bindings/$CD_SID.json" 2>/dev/null || true
+  fi
+  ROLE="secretary"; BRANCH_ID="CD-S01"
 fi
 
 requested_branch=""
@@ -78,18 +87,26 @@ ${today:-（no branches yet — /conductor-cc:cd-branch to create one）}"
 
   branch)
     bash "$SCRIPT_DIR/cd-tmux.sh" sync-session-pane "$CD_SID" "$BRANCH_ID" "$CD_DIR" >/dev/null 2>&1 || true
-    # Branch context text lives in branch-context.sh — the ONE source of truth shared by
-    # every engine's delivery path (claude SessionStart here, codex SessionStart in
-    # codex/session-start.sh, plus the initial-prompt fallback). This hook's only job is
-    # to wrap that text in Claude Code's JSON envelope. Never inline the text again.
     ctx="$(bash "$SCRIPT_DIR/branch-context.sh" "$BRANCH_ID" "$CD_DIR" 2>/dev/null || true)"
     title="$(jq -r --arg b "$BRANCH_ID" '.branches[$b].stable_title // empty' "$CD_REGISTRY" 2>/dev/null || true)"
-    cd_session_context "$ctx" "${title:-[$BRANCH_ID] branch}"
+    case "$title" in
+      *"[$BRANCH_ID]"*) ;;
+      "") title="[$BRANCH_ID] branch" ;;
+      *)  title="[$BRANCH_ID] $title" ;;
+    esac
+    cd_session_context "$ctx" "$title"
     ;;
 
   explainer)
+    bash "$SCRIPT_DIR/cd-tmux.sh" sync-session-pane "$CD_SID" CD-E01 "$CD_DIR" >/dev/null 2>&1 || true
     ctx="$(bash "$SCRIPT_DIR/explainer-context.sh" 2>/dev/null || true)"
     cd_session_context "$ctx" "[CD-E01][sidecar][explainer] Dirty questions"
+    ;;
+
+  secretary)
+    bash "$SCRIPT_DIR/cd-tmux.sh" sync-session-pane "$CD_SID" CD-S01 "$CD_DIR" >/dev/null 2>&1 || true
+    ctx="$(bash "$SCRIPT_DIR/secretary-context.sh" 2>/dev/null || true)"
+    cd_session_context "$ctx" "[CD-S01][secretary] $project"
     ;;
 
   unbound)

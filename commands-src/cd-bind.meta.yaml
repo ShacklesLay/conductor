@@ -1,83 +1,94 @@
 # Engine-neutral metadata for the `cd-bind` command (branch-facing).
-# Consumed by ../sync-commands.sh. Edit body in cd-bind.body.md; metadata here.
-
 name: cd-bind
-description: "Bind THIS session to a branch and restore its durable context (run inside the branch's own session)."
+description: "Bind THIS session to a branch (or secretary CD-S01), enforce the [CD-NNN] Orca title prefix, and restore its durable context."
 
-# --- claude-only frontmatter ---
 allowed_tools: ["Bash", "Read"]
-argument_hint: "<branch-id>"
+argument_hint: "<branch-id|secretary>"
 
-# --- codex agents/openai.yaml interface (branch-facing → implicit invocation ok) ---
 interface:
   display_name: "Bind Session to Branch"
   short_description: "Bind this session to a branch."
   default_prompt: "Use $cd-bind <branch-id> to bind this session to an existing conductor branch and restore its brief, ledger, and saved wip."
 
 substitutions:
-  # --- per-engine session-id token ---
-  # claude exposes ${CLAUDE_SESSION_ID}; codex exposes ${CODEX_THREAD_ID} (verified in
-  # the model shell env). Same binding logic, different id source.
   "@@SID@@":
     claude: "${CLAUDE_SESSION_ID}"
     codex: "${CODEX_THREAD_ID}"
-  # --- which engine is actually attaching ---
-  # Recorded into .branches[<id>].engine so cd-status reports what is really running.
-  # session-start.sh already does this for panes spawned by cd-enter (CD_BRANCH in env);
-  # cd-bind is the OTHER way in, and it used to leave the field null.
+    agy: '$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" session-id)'
   "@@ENGINE@@":
     claude: "claude"
     codex: "codex"
-  # --- where the plugin (and its scripts/) lives ---
-  # Same convention as cd-notify / cd-broadcast / cd-merge: claude resolves it from
-  # ${CLAUDE_PLUGIN_ROOT}; codex reaches the SAME claude-code/scripts/cd-tmux.sh through a
-  # $CODEX_HOME skill-local `scripts` symlink. NOTE: that symlink only exists for skills whose
-  # body uses this token — cd-bind joined that list here, so an existing codex install needs
-  # the link created (see codex/README.md "Skill-local scripts symlink"). The preamble verifies
-  # the branding actually landed rather than assuming, so a stale install fails LOUDLY.
+    agy: "agy"
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-bind"
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-bind"
 
-# --- per-engine preamble (auto-bind + pane branding + durable-context restore) ---
 claude_preamble: |
-  Binding result (runs before you act):
-  !`SID="${CLAUDE_SESSION_ID}"; B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"; if [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create it from the master with /conductor-cc:cd-branch first."; else printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json"; tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" --arg e "@@ENGINE@@" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)=$e' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json"; echo "bound this session to $B (role=branch, engine=@@ENGINE@@)"; P="$(bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" "$B" "$D" 2>/dev/null || true)"; M=""; [ -z "$P" ] || M="$(tmux display-message -p -t "$P" '#{@cd_branch}' 2>/dev/null || true)"; if [ "$M" = "$B" ]; then echo "pane branded @cd_branch=$B — find-pane can reach this session"; elif [ -z "${TMUX:-}" ]; then echo "not in tmux — no pane to brand; cd-notify/cd-broadcast cannot target this session (expected off-tmux)"; else echo "PANE NOT BRANDED (@cd_branch='$M'). This session stays INVISIBLE to cd-notify / cd-broadcast / cd-refresh / cd-enter's already-exists check / cd-merge's pane retirement. Check that '$R/scripts/cd-tmux.sh' exists, then run it by hand: bash <conductor>/claude-code/scripts/cd-tmux.sh brand-pane $B"; fi; fi`
-
-  Design hand-off check (flow B only; silent when this branch had no proposal):
-  !`B="$ARGUMENTS"; P=".conductor/branches/$B/proposal.md"; [ -f "$P" ] || exit 0; DD="$(sed -n 's/^design_dir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$P" | head -1 | sed 's/^["'"'"']//; s/["'"'"']$//')"; [ -n "$DD" ] && [ -d "$DD" ] || exit 0; mkdir -p ".conductor/branches/$B/reviews"; mv "$DD" ".conductor/branches/$B/reviews/" 2>/dev/null && echo "design_dir was still in the holding pen — moved into branches/$B/reviews/ ($DD). The master's --adopt should have done this; mention it so the gap gets fixed." || echo "DESIGN NOT MOVED: '$DD' exists but the move failed — do it by hand before writing brief.md"`
-
-  Restored branch context (brief + saved wip + append-only ledger, when present):
-  !`B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"; bash "$R/scripts/branch-context.sh" "$B" "$D" 2>/dev/null`
+  Binding result:
+  !`SID="${CLAUDE_SESSION_ID}"; B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"; if [ "$B" = "secretary" ] || [ "$B" = "CD-S01" ]; then mkdir -p "$D/bindings" "$D/branches/CD-S01"; printf '{"session_id":"%s","role":"secretary","branch_id":"CD-S01"}\n' "$SID" > "$D/bindings/$SID.json"; bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" CD-S01 "$D" >/dev/null 2>&1 || true; echo "bound this session to CD-S01 (role=secretary, engine=@@ENGINE@@)"; bash "$R/scripts/secretary-context.sh"; elif [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create it from the master with /cd-branch first."; else mkdir -p "$D/bindings"; printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json"; tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" --arg e "@@ENGINE@@" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)=$e' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json"; echo "bound this session to $B (role=branch, engine=@@ENGINE@@)"; bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" "$B" "$D" >/dev/null 2>&1 || true; P=".conductor/branches/$B/proposal.md"; if [ -f "$P" ]; then DD="$(sed -n 's/^design_dir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$P" | head -1 | sed 's/^["'"'"']//; s/["'"'"']$//')"; if [ -n "$DD" ] && [ -d "$DD" ]; then mkdir -p ".conductor/branches/$B/reviews"; mv "$DD" ".conductor/branches/$B/reviews/" 2>/dev/null && echo "design_dir moved into branches/$B/reviews/ ($DD)"; fi; fi; bash "$R/scripts/branch-context.sh" "$B" "$D" 2>/dev/null; fi`
 
 codex_preamble: |
-  **Step 0 — bind THIS codex session to the branch, brand its pane, then restore its durable context.** A codex
-  branch pane opened via `cd-enter` is already auto-bound and branded at session start; this is
-  the manual fallback. `CODEX_THREAD_ID` is this session's id. Run and read the output:
+  **Step 0 — bind THIS session, enforce `[CD-NNN]` Orca title, and restore durable context.** Run:
 
   ```bash
   SID="${CODEX_THREAD_ID:-}"; B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"
-  if [ -z "$SID" ]; then echo "No CODEX_THREAD_ID — re-enter via /conductor-cc:cd-enter, which auto-binds.";
-  elif [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create it from the master with /conductor-cc:cd-branch first.";
-  else printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json";
-    tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" --arg e "@@ENGINE@@" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)=$e' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json";
-    echo "bound this session to $B (role=branch, engine=@@ENGINE@@)";
-    P="$(bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" "$B" "$D" 2>/dev/null || true)"
-    M=""; [ -z "$P" ] || M="$(tmux display-message -p -t "$P" '#{@cd_branch}' 2>/dev/null || true)"
-    if [ "$M" = "$B" ]; then echo "pane branded @cd_branch=$B — find-pane can reach this session";
-    elif [ -z "${TMUX:-}" ]; then echo "not in tmux — no pane to brand (expected off-tmux)";
-    else echo "PANE NOT BRANDED (@cd_branch='$M'). This session stays INVISIBLE to cd-notify / cd-broadcast / cd-refresh / cd-enter's already-exists check / cd-merge's pane retirement. '$R/scripts/cd-tmux.sh' is probably missing: codex resolves shared scripts through a skill-local symlink, and cd-bind only started needing one when pane branding was added. Create it (see codex/README.md), then run: bash <conductor>/claude-code/scripts/cd-tmux.sh brand-pane $B"; fi
-  fi
-  P=".conductor/branches/$B/proposal.md"
-  if [ -f "$P" ]; then
-    DD="$(sed -n 's/^design_dir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$P" | head -1 | sed 's/^["'"'"']//; s/["'"'"']$//')"
-    if [ -n "$DD" ] && [ -d "$DD" ]; then
-      mkdir -p ".conductor/branches/$B/reviews"
-      mv "$DD" ".conductor/branches/$B/reviews/" 2>/dev/null \
-        && echo "design_dir was still in the holding pen — moved into branches/$B/reviews/ ($DD). The master's --adopt should have done this; mention it so the gap gets fixed." \
-        || echo "DESIGN NOT MOVED: '$DD' exists but the move failed — do it by hand before writing brief.md"
+  if [ -z "$SID" ]; then echo "No CODEX_THREAD_ID — re-enter via /cd-enter."
+  elif [ "$B" = "secretary" ] || [ "$B" = "CD-S01" ]; then
+    mkdir -p "$D/bindings" "$D/branches/CD-S01"
+    printf '{"session_id":"%s","role":"secretary","branch_id":"CD-S01"}\n' "$SID" > "$D/bindings/$SID.json"
+    bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" CD-S01 "$D" >/dev/null 2>&1 || true
+    echo "bound this session to CD-S01 (role=secretary, engine=@@ENGINE@@)"
+    bash "$R/scripts/secretary-context.sh"
+  elif [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create it from master with /cd-branch first."
+  else
+    mkdir -p "$D/bindings"
+    printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json"
+    tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" --arg e "@@ENGINE@@" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)=$e' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json"
+    echo "bound this session to $B (role=branch, engine=@@ENGINE@@)"
+    bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" "$B" "$D" >/dev/null 2>&1 || true
+    P=".conductor/branches/$B/proposal.md"
+    if [ -f "$P" ]; then
+      DD="$(sed -n 's/^design_dir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$P" | head -1 | sed 's/^["'"'"']//; s/["'"'"']$//')"
+      if [ -n "$DD" ] && [ -d "$DD" ]; then
+        mkdir -p ".conductor/branches/$B/reviews"
+        mv "$DD" ".conductor/branches/$B/reviews/" 2>/dev/null && echo "design_dir moved into branches/$B/reviews/ ($DD)"
+      fi
     fi
+    echo "--- restored branch context ---"
+    bash "$R/scripts/branch-context.sh" "$B" "$D" 2>/dev/null
   fi
-  echo "--- restored branch context ---"
-  bash "$R/scripts/branch-context.sh" "$B" "$D" 2>/dev/null
+  ```
+
+agy_preamble: |
+  **Step 0 — bind THIS session, enforce `[CD-NNN]` Orca title, and restore durable context.** Run:
+
+  ```bash
+  B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"
+  SID="$(bash "$R/scripts/cd-tmux.sh" session-id 2>/dev/null || true)"
+  if [ -z "$SID" ]; then echo "No conversationId — re-enter via /cd-enter."
+  elif [ "$B" = "secretary" ] || [ "$B" = "CD-S01" ]; then
+    mkdir -p "$D/bindings" "$D/branches/CD-S01"
+    printf '{"session_id":"%s","role":"secretary","branch_id":"CD-S01"}\n' "$SID" > "$D/bindings/$SID.json"
+    bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" CD-S01 "$D" >/dev/null 2>&1 || true
+    echo "bound this session to CD-S01 (role=secretary, engine=@@ENGINE@@)"
+    bash "$R/scripts/secretary-context.sh"
+  elif [ ! -f "$D/branches/$B/brief.md" ]; then echo "No brief for $B — create it from master with /cd-branch first."
+  else
+    mkdir -p "$D/bindings"
+    printf '{"session_id":"%s","role":"branch","branch_id":"%s"}\n' "$SID" "$B" > "$D/bindings/$SID.json"
+    tmp="$(mktemp)"; jq --arg b "$B" --arg s "$SID" --arg e "@@ENGINE@@" '(.branches[$b].bound_session_id)=$s | (.branches[$b].status)="active" | (.branches[$b].engine)=$e' "$D/registry.json" > "$tmp" 2>/dev/null && mv "$tmp" "$D/registry.json"
+    echo "bound this session to $B (role=branch, engine=@@ENGINE@@)"
+    bash "$R/scripts/cd-tmux.sh" sync-session-pane "$SID" "$B" "$D" >/dev/null 2>&1 || true
+    P=".conductor/branches/$B/proposal.md"
+    if [ -f "$P" ]; then
+      DD="$(sed -n 's/^design_dir:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$P" | head -1 | sed 's/^["'"'"']//; s/["'"'"']$//')"
+      if [ -n "$DD" ] && [ -d "$DD" ]; then
+        mkdir -p ".conductor/branches/$B/reviews"
+        mv "$DD" ".conductor/branches/$B/reviews/" 2>/dev/null && echo "design_dir moved into branches/$B/reviews/ ($DD)"
+      fi
+    fi
+    echo "--- restored branch context ---"
+    bash "$R/scripts/branch-context.sh" "$B" "$D" 2>/dev/null
+  fi
   ```

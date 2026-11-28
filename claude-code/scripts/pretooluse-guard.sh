@@ -26,6 +26,33 @@ case "$target_abs" in
 esac
 
 # ---------------------------------------------------------------------------
+# RULE S: secretary hard write-lock (read-only across project & master records)
+# ---------------------------------------------------------------------------
+if [ "$ROLE" = "secretary" ]; then
+  sec_root="$(realpath -m "$CD_DIR/branches/CD-S01" 2>/dev/null || printf '%s' "$CD_DIR/branches/CD-S01")/"
+  case "$CD_TOOL" in
+    Edit|Write|MultiEdit|NotebookEdit)
+      nb_raw="$(cd_tool_input notebook_path)"
+      chk_abs="$target_abs"
+      [ -z "$chk_abs" ] && [ -n "$nb_raw" ] && chk_abs="$(cd_abspath "$nb_raw" 2>/dev/null || true)"
+      case "$chk_abs" in
+        "$sec_root"*) exit 0 ;;
+        *)
+          cd_decide deny "Secretary (CD-S01) is hard write-locked off project files, bindings, and master records (${target_raw:-$nb_raw}). Write only under .conductor/branches/CD-S01/."
+          ;;
+      esac
+      ;;
+    Bash)
+      cmd="$(cd_tool_input command)"
+      reason="$(python3 "$SCRIPT_DIR/secretary_cmd_guard.py" "$cmd" 2>/dev/null)" || {
+        cd_decide deny "${reason:-Secretary (CD-S01) shell write-lock: command blocked.}"
+      }
+      ;;
+  esac
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
 # RULE C: branch-write-guard
 # ---------------------------------------------------------------------------
 if [ "$ROLE" = "branch" ] || [ "$ROLE" = "explainer" ] || [ "$ROLE" = "dispatch" ]; then
@@ -38,6 +65,9 @@ if [ "$ROLE" = "branch" ] || [ "$ROLE" = "explainer" ] || [ "$ROLE" = "dispatch"
     Edit|Write|MultiEdit)
       if [ -n "$rel_in_conductor" ]; then
         case "$rel_in_conductor" in
+          branches/"$OWN_ID"/report.approved|branches/"$OWN_ID"/merge-record.md)
+            cd_decide deny "Branch sessions cannot write merge-gate files ($rel_in_conductor). Only the master/verifier may create approval sentinels and merge records."
+            ;;
           branches/"$OWN_ID"/*) : ;;                    # own branch dir: allow (OWN_ID empty => safe no-match)
           bindings/"$CD_SID".json) : ;;                 # own binding: allow
           *)

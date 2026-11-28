@@ -91,9 +91,9 @@ printf '%s' "$out" | grep -Fq '@@NEVER_DECLARED@@' \
   || fail "the failure message does not name the offending token: $out"
 
 # --- 3. the real repo: no committed artifact carries a residual token --------------------
-if grep -rIlE '@@[A-Za-z0-9_]+@@' "$REPO_ROOT/claude-code/commands" "$REPO_ROOT/skills" \
+if grep -rIlE '@@[A-Za-z0-9_]+@@' "$REPO_ROOT/claude-code/commands" "$REPO_ROOT/skills" "$REPO_ROOT/antigravity/skills" \
    >/dev/null 2>&1; then
-  grep -rInE '@@[A-Za-z0-9_]+@@' "$REPO_ROOT/claude-code/commands" "$REPO_ROOT/skills" >&2
+  grep -rInE '@@[A-Za-z0-9_]+@@' "$REPO_ROOT/claude-code/commands" "$REPO_ROOT/skills" "$REPO_ROOT/antigravity/skills" >&2
   fail "committed engine artifacts contain unsubstituted tokens"
 fi
 
@@ -102,6 +102,8 @@ grep -Fq '${CLAUDE_PLUGIN_ROOT}' "$REPO_ROOT/claude-code/commands/cd-merge.md" \
   || fail "cd-merge claude Step 0 lost its resolved plugin root"
 grep -Fq 'skills/cd-merge' "$REPO_ROOT/skills/cd-merge/SKILL.md" \
   || fail "cd-merge codex Step 0 lost its resolved skill root"
+grep -Fq 'skills/cd-merge' "$REPO_ROOT/antigravity/skills/cd-merge/SKILL.md" \
+  || fail "cd-merge agy Step 0 lost its resolved skill root"
 
 "$GENERATOR" --check >/dev/null
 printf 'PASS: tokens are substituted in preambles and an unresolvable token fails the build\n'

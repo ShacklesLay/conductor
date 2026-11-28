@@ -1,6 +1,6 @@
-# Engine-neutral metadata for the `cd-broadcast` command (master-only).
+# Engine-neutral metadata for `cd-broadcast` (compatibility alias for `cd-notify --all-active`).
 name: cd-broadcast
-description: "Push a one-way instruction into branch sessions running in tmux panes (no reply returns to master). Master only."
+description: "Compatibility alias for cd-notify --all-active: push a one-way Orca mailbox message to multiple or all active branches (no reply returns)."
 
 allowed_tools: ["Bash", "Read"]
 argument_hint: '"<message>" [CD-001 CD-002 … | --all-active]'
@@ -8,26 +8,27 @@ argument_hint: '"<message>" [CD-001 CD-002 … | --all-active]'
 codex_implicit: false
 interface:
   display_name: "Broadcast to Branches"
-  short_description: "One-way message to branch panes."
-  default_prompt: "Use $cd-broadcast \"<message>\" [CD-001 …|--all-active] to push a one-way instruction into live branch panes."
+  short_description: "Orca mailbox broadcast (alias of cd-notify --all-active)."
+  default_prompt: "Use $cd-broadcast \"<message>\" [--all-active | CD-001 …] to broadcast via Orca mailbox."
 
-# @@PLUGIN_ROOT@@ = plugin root; codex reaches cd-tmux.sh via the installed skill's
-# `scripts` symlink. The tmux send-keys mechanics are engine-neutral (they target a
-# pane, not an agent runtime), so this body works whether master runs claude or codex.
 substitutions:
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-broadcast"
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-broadcast"
 
 claude_preamble: |
-  Active branches and live tmux panes (your candidate targets):
-  !`echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"; echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  conductor=#{@cd_conductor}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — broadcast unavailable; relay through the user instead"; fi`
+  Live targets:
+  !`bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" list-panes 2>/dev/null || true`
 
 codex_preamble: |
-  **Step 0 — list active branches + live tmux panes** (your candidate targets). Run and
-  read the output:
-
+  **Step 0 — list live Orca targets.** Run:
   ```bash
-  echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"
-  echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  conductor=#{@cd_conductor}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — broadcast unavailable; relay through the user instead"; fi
+  bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" list-panes 2>/dev/null || true
+  ```
+
+agy_preamble: |
+  **Step 0 — list live Orca targets.** Run:
+  ```bash
+  bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" list-panes 2>/dev/null || true
   ```

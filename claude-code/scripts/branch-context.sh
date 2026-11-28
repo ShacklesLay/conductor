@@ -65,13 +65,14 @@ if [ -f "$ledger_path" ] && { [ ! -f "$wip_path" ] || [ "$ledger_path" -nt "$wip
 "
 fi
 
-printf '%s' "${banner}${recovery_note}You are Conductor branch ${BRANCH_ID}. Your restored context is the branch brief plus its durable branch-local records below. You cannot see the master session or sibling branches. Do not assume access to master history. Decisions you make here are not globally binding until confirmed in the master session. When done, the USER confirms completion, then run /conductor-cc:cd-complete.
+printf '%s' "${banner}${recovery_note}You are Conductor branch ${BRANCH_ID}. Your restored context is the branch brief plus its durable branch-local records below. You cannot see the master session or sibling branches. Do not assume access to master history. Decisions you make here are not globally binding until confirmed in the master session. When done, the USER confirms completion, then run /cd-complete.
 
 Read all restored records before acting. The brief defines the contract. wip.md is only the last control-state checkpoint and is NOT guaranteed to be current. ledger.md is append-only evidence/history: its latest entries can postdate wip, while older entries can describe dead ends or superseded states. Reconstruct the real continuation point by reconciling both with the repo and any live jobs; do not blindly trust either file.
 
 Standing discipline: maintain TWO durable records as you work.
 • ledger.md (.conductor/branches/${BRANCH_ID}/ledger.md) — APPEND-ONLY evidence: every measured score/result, decision + why, dead end + why, ruled-out config. Anything that cost a run to produce goes here and is NEVER pruned (only corrected if a past line was wrong). This is your branch's accumulated deliverable.
 • wip.md — the VOLATILE control-state snapshot: in-progress / next step / current hypothesis / verbal agreements / paths+commands to re-run, plus a one-line pointer to ledger.md. Prune it to current state at every milestone.
+• Decision escalation ([DECISION_NEEDED]): when blocked on a question or directional call requiring user sign-off (e.g. before pausing or invoking ask_question in a background tab), proactively escalate a concise summary (question + recommended option + impact) to the live secretary (or master) via cd-tmux.sh escalate --options '<rec>' --impact '<scope>' '<question>' (or /cd-notify secretary '[DECISION_NEEDED] ...') so your tab never silently idles unnoticed.
 Record in either ONLY what the repo cannot cheaply & deterministically reconstruct. A current wip.md + ledger.md makes a context-refresh near-free and survives any crash or rate-limit cutoff. (Enforced: a Stop hook reminds you when wip.md lags activity by 30+ minutes.)
 
 === BRANCH BRIEF ===

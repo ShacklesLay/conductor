@@ -1,61 +1,81 @@
 # Engine-neutral metadata for the `cd-merge` command (master-only).
 name: cd-merge
-description: "Verify a branch report, adjudicate durable outcomes, archive it, and finalize lifecycle state (master only)."
+description: "Verify one or --batch branch reports (light/standard vs deep tier), adjudicate durable outcomes, archive immutably, finalize lifecycle state, and auto-retire Orca tabs (master only)."
 
-# Task = claude subagent tool (used for the adversarial verify); claude-only.
 allowed_tools: ["Bash", "Read", "Edit", "Write", "Task"]
-argument_hint: "<branch-id>"
+argument_hint: "<branch-id> [--light|--deep]  |  --batch <CD-AAA CD-BBB ... | --all-ready> [--light|--deep]"
 
 codex_implicit: false
 interface:
   display_name: "Merge Branch Report"
-  short_description: "Verify, archive, and finalize a branch report."
-  default_prompt: "Use $cd-merge <branch-id> to verify, adjudicate, immutably archive, and finalize a branch completion-report."
+  short_description: "Verify, archive, finalize, and retire branch tabs (single or --batch)."
+  default_prompt: "Use $cd-merge <branch-id> [--light|--deep] or $cd-merge --batch CD-AAA CD-BBB to verify, archive, finalize, and close finished Orca tabs."
 
 substitutions:
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-merge"
-  # Step 1 (adversarial verify) is the one genuinely engine-specific step: claude
-  # spawns the cd-merge-verify SUBAGENT via the Task tool; codex MUST spawn an isolated
-  # verifier via spawn_agent and wait for its APPROVE/REJECT result. Neither engine may
-  # substitute an inline master-session review for the independent verification gate.
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-merge"
   "@@VERIFY_STEP@@":
-    claude: "Launch the `cd-merge-verify` subagent (Task tool, `subagent_type: cd-merge-verify`) with the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, and the report path `.conductor/branches/$ARGUMENTS/completion-report.md`. Pass on the preflight result from Step 0 so it spends its pass on the judgement work (tier choice, independent recomputation, meta-counterexample) instead of repeating the mechanical checks. It returns APPROVE/REJECT and, on APPROVE, writes the `.conductor/branches/$ARGUMENTS/report.approved` sentinel."
-    codex: "Spawn an isolated Codex verifier with `spawn_agent` and wait for its result with `wait_agent`; inline verification in the master session is forbidden. Give the verifier the branch id `$ARGUMENTS`, the brief path `.conductor/branches/$ARGUMENTS/brief.md`, the report path `.conductor/branches/$ARGUMENTS/completion-report.md`, and the Step 0 preflight result. Instruct it to adversarially confirm every mandatory section is present and truthful, deliverables are real (spot-check paths/commits), decisions expose all disposition inputs, candidate invariants contain all six evidence fields, and claims are evidenced by ITS OWN recomputation rather than the report's echo; it must not read the branch's working history (wip/ledger/reviews/transcript) and must not mutate the repository — it may and should read source, run the project's gates, and experiment inside a scratch dir. Apply the same bar as the `cd-merge-verify` agent, including its verification tiers and techniques (see `claude-code/agents/cd-merge-verify.md` — read it). If no isolated sub-agent is available, stop and report blocked verification rather than falling back inline. Only after APPROVE may the master run `touch .conductor/branches/$ARGUMENTS/report.approved`; on REJECT, follow Step 3. The engine-neutral finalizer independently requires this sentinel."
+    claude: "Launch the `cd-merge-verify` subagent (Task tool, `subagent_type: cd-merge-verify`) with branch id(s), brief path(s), completion-report path(s), Step 0 preflight result, and requested tier (`--light` -> Standard tier; `--deep` -> Deep tier; default auto per verifier table). Never substitute inline master review. It returns `VERDICT: APPROVE|REJECT` plus the verified `completion-report.md` SHA-256 (and in single-card mode may run `registry.py approve-merge` while the lock is held). On APPROVE, confirm `python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/registry.py\" approve-merge \".conductor\" \"$B\" \"<verified-sha256>\"` succeeds while holding the lock."
+    codex: "Spawn an isolated verifier with `spawn_agent` and wait with `wait_agent` (inline master review is forbidden). Pass branch id, brief path, completion-report path, Step 0 preflight result, and requested tier (`--light` -> Standard tier; `--deep` -> Deep tier; default auto). Instruct it to apply `claude-code/agents/cd-merge-verify.md`, never read working history (`wip.md`/`ledger.md`/`reviews/`/transcript), never mutate the repo, and return `VERDICT: APPROVE|REJECT` plus the exact `completion-report.md` SHA-256 it verified. Only after `VERDICT: APPROVE` and holding the lock (`begin-merge`) run `python3 \"${CODEX_HOME:-$HOME/.codex}/skills/cd-merge/scripts/registry.py\" approve-merge \".conductor\" \"$B\" \"<verified-sha256>\"` (verifies report bytes did not change and writes the hash-bound sentinel); on REJECT follow Step 3."
+    agy: "Spawn an isolated verifier subagent with `invoke_subagent` (`TypeName: \"research\"` for read-only verification, or `\"self\"` when test/scratch execution is required; `Role: \"Conductor Merge Gate Verifier\"`) — inline master review is forbidden. Instruct it to follow `${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-merge/agents/cd-merge-verify.md`, pass branch id, brief path, completion-report path, `.conductor/INVARIANTS.md` (if present), Step 0 preflight result, and requested tier (`--light` -> Standard tier; `--deep` -> Deep tier; default auto). Forbid reading working history (`wip.md`/`ledger.md`/`reviews/`/transcript) or mutating project files. Require `VERDICT: APPROVE|REJECT` plus the exact `completion-report.md` SHA-256 it verified. Only after `VERDICT: APPROVE` and holding the lock (`begin-merge`) run `python3 \"${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-merge/scripts/registry.py\" approve-merge \".conductor\" \"$B\" \"<verified-sha256>\"` (verifies report bytes did not change and writes the hash-bound sentinel); on `VERDICT: REJECT` follow Step 3."
 
-# ⚠ Both preambles resolve the plugin root into `R` FIRST and check it, because Step 0 is
-# where the whole lifecycle starts: if that path is wrong, every later step fails in a way
-# that looks like a lifecycle bug. Until 2026-07-30 sync-commands.sh substituted tokens in
-# the body only, so `@@PLUGIN_ROOT@@` here shipped verbatim and this command's `begin-merge`
-# line could never open the file; the generator now substitutes preambles too AND hard-fails
-# if any `@@TOKEN@@` survives into a generated artifact.
 claude_preamble: |
-  Mechanical preflight (deliberately BEFORE the lock: a card certain to be rejected must not
-  hold the global merge lock while other cards queue), then — only if preflight did not fail —
-  the merge lifecycle start and the completion report (your ONLY branch artifact):
-  !`B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"; test -f "$R/scripts/registry.py" || echo "PLUGIN ROOT UNRESOLVED ('$R') — Step 0 did not run; resolve the conductor scripts dir and run it by hand before anything else."; python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?; if [ "$PF" -eq 1 ]; then echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort. Return the fixes above to the branch and stop."; else if [ "$PF" -ne 0 ]; then echo "PREFLIGHT COULD NOT RUN (exit $PF) — this is NOT a pass; the verifier must run the mechanical checks itself."; fi; if python3 "$R/scripts/registry.py" begin-merge "$D" "$B"; then echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; else echo "BEGIN MERGE FAILED — stop without verification or mutation."; fi; fi; true`
+  Step 0 — mechanical preflight (BEFORE taking the lock) and lifecycle start:
+  !`RAW="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"; test -f "$R/scripts/registry.py" || echo "PLUGIN ROOT UNRESOLVED ('$R') — Step 0 did not run; resolve the conductor scripts dir first."; BATCH=0; TIER="auto"; CARDS=""; for tok in $RAW; do case "$tok" in --batch) BATCH=1 ;; --light) TIER="standard" ;; --deep) TIER="deep" ;; --all-ready) CARDS="$CARDS $(jq -r '.branches|to_entries[]|select(.value.status=="report_ready")|.key' "$D/registry.json" 2>/dev/null)" ;; *) CARDS="$CARDS $tok" ;; esac; done; CARDS="$(echo $CARDS)"; CNT="$(wc -w <<<"$CARDS")"; echo "mode: $([ "$BATCH" -eq 1 ] && echo batch || echo single)  tier: $TIER  cards: ${CARDS:-(none)}"; if [ "$BATCH" -eq 1 ]; then if [ "$CNT" -eq 0 ]; then echo "no report_ready cards to merge."; else for B in $CARDS; do echo "=== PREFLIGHT $B ==="; python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?; if [ "$PF" -eq 1 ]; then echo "PREFLIGHT FAILED ($B) — excluded from batch (no lock taken)."; elif [ "$PF" -ne 0 ]; then echo "PREFLIGHT COULD NOT RUN ($B, exit $PF) — verifier must run mechanical checks."; else echo "PREFLIGHT PASS ($B) — ready for isolated verify + serialized begin-merge."; fi; done; fi; elif [ "$CNT" -ne 1 ]; then echo "SINGLE MODE ERROR: expected 1 branch id, got $CNT ('$CARDS') — pass --batch for multiple cards."; else B="$CARDS"; python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?; if [ "$PF" -eq 1 ]; then echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort. Return the fixes above to the branch and stop."; else if [ "$PF" -ne 0 ]; then echo "PREFLIGHT COULD NOT RUN (exit $PF) — this is NOT a pass; the verifier must run the mechanical checks itself."; fi; if python3 "$R/scripts/registry.py" begin-merge "$D" "$B"; then echo "=== completion-report.md ($B) ==="; cat "$D/branches/$B/completion-report.md"; else echo "BEGIN MERGE FAILED — stop without verification or mutation."; fi; fi; fi; true`
 
 codex_preamble: |
-  **Step 0 — run the mechanical preflight, then (only if it did not fail) atomically begin the lifecycle and load
-  the completion report (your ONLY branch artifact).** The preflight deliberately runs BEFORE the lock: a card
-  certain to be rejected must not hold the global merge lock while other cards queue. Run and read the output:
+  **Step 0 — run mechanical preflight BEFORE taking the lock, then begin lifecycle (single) or list passing batch cards (`--batch`).** Run and read:
 
   ```bash
-  B="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"
-  python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?
-  if [ "$PF" -eq 1 ]; then
-    echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort."
-    echo "Return the fixes above to the branch and stop."
-  else
-    if [ "$PF" -ne 0 ]; then
-      echo "PREFLIGHT COULD NOT RUN (exit $PF) — this is NOT a pass; the verifier must run the mechanical checks itself."
-    fi
-    if python3 "$R/scripts/registry.py" begin-merge "$D" "$B"; then
-      echo "=== completion-report.md ($B) ==="
-      cat "$D/branches/$B/completion-report.md"
+  RAW="$ARGUMENTS"; D=".conductor"; R="@@PLUGIN_ROOT@@"
+  BATCH=0; TIER="auto"; CARDS=""
+  for tok in $RAW; do
+    case "$tok" in
+      --batch) BATCH=1 ;;
+      --light) TIER="standard" ;;
+      --deep) TIER="deep" ;;
+      --all-ready) CARDS="$CARDS $(jq -r '.branches|to_entries[]|select(.value.status=="report_ready")|.key' "$D/registry.json" 2>/dev/null)" ;;
+      *) CARDS="$CARDS $tok" ;;
+    esac
+  done
+  CARDS="$(echo $CARDS)"; CNT="$(wc -w <<<"$CARDS")"
+  echo "mode: $([ "$BATCH" -eq 1 ] && echo batch || echo single)  tier: $TIER  cards: ${CARDS:-(none)}"
+  if [ "$BATCH" -eq 1 ]; then
+    if [ "$CNT" -eq 0 ]; then
+      echo "no report_ready cards to merge."
     else
-      echo "BEGIN MERGE FAILED — stop without verification or mutation."
+      for B in $CARDS; do
+        echo "=== PREFLIGHT $B ==="
+        python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?
+        if [ "$PF" -eq 1 ]; then
+          echo "PREFLIGHT FAILED ($B) — excluded from batch (no lock taken)."
+        elif [ "$PF" -ne 0 ]; then
+          echo "PREFLIGHT COULD NOT RUN ($B, exit $PF) — verifier must run mechanical checks."
+        else
+          echo "PREFLIGHT PASS ($B) — ready for isolated verify + serialized begin-merge."
+        fi
+      done
+    fi
+  elif [ "$CNT" -ne 1 ]; then
+    echo "SINGLE MODE ERROR: expected 1 branch id, got $CNT ('$CARDS') — pass --batch for multiple cards."
+  else
+    B="$CARDS"
+    python3 "$R/scripts/merge_preflight.py" "$D" "$B"; PF=$?
+    if [ "$PF" -eq 1 ]; then
+      echo "PREFLIGHT FAILED — lifecycle NOT started: no lock, no sentinel, nothing to abort."
+      echo "Return the fixes above to the branch and stop."
+    else
+      if [ "$PF" -ne 0 ]; then
+        echo "PREFLIGHT COULD NOT RUN (exit $PF) — this is NOT a pass; the verifier must run the mechanical checks itself."
+      fi
+      if python3 "$R/scripts/registry.py" begin-merge "$D" "$B"; then
+        echo "=== completion-report.md ($B) ==="
+        cat "$D/branches/$B/completion-report.md"
+      else
+        echo "BEGIN MERGE FAILED — stop without verification or mutation."
+      fi
     fi
   fi
   ```

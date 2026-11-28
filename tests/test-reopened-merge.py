@@ -39,7 +39,7 @@ class ReopenedMergeTest(unittest.TestCase):
         (self.work / "completion-report.md").write_bytes(self.report)
         self.digest = hashlib.sha256(self.report).hexdigest()
         self.assertEqual(registry.begin_merge(str(self.cd), self.branch), 0)
-        (self.work / "report.approved").touch()
+        self.assertEqual(registry.approve_merge(str(self.cd), self.branch, self.digest), 0)
         self.record.write_text(
             f"# Merge Record: {self.branch}\n"
             f"- completion_report: .conductor/branches/{self.branch}/completion-report.md\n"

@@ -70,7 +70,7 @@ def render_branch_map(conductor_dir):
     lines.append(f"- Snapshot id: {master.get('snapshot_id', '')}")
     lines.append(f"- Current wave: {master.get('current_wave', '')}")
     limit = master.get("active_interactive_branch_limit")
-    lines.append(f"- Active interactive branch limit: {limit if limit else 'none (bound by user attention)'}")
+    lines.append(f"- Active interactive branch limit: {limit if limit else 'none (governed by write-ownership & resource conflict domains)'}")
     lines.append("")
 
     lines.append("## Today View")
@@ -152,13 +152,32 @@ def render_branch_map(conductor_dir):
     return 0
 
 
+def _resolve_session_id():
+    for var in ("CD_SID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+        val = os.environ.get(var, "").strip()
+        if val:
+            return val
+    raw_meta = os.environ.get("ANTIGRAVITY_SOURCE_METADATA", "").strip()
+    if raw_meta:
+        try:
+            meta = json.loads(raw_meta)
+            if isinstance(meta, dict):
+                tool = meta.get("tool") or {}
+                cid = tool.get("conversationId") or meta.get("conversationId") or ""
+                if isinstance(cid, str) and cid.strip():
+                    return cid.strip()
+        except (ValueError, TypeError):
+            pass
+    return ""
+
+
 def current_branch(conductor_dir):
     """Resolve the caller's branch without trusting the requested target."""
     branch_id = os.environ.get("CD_BRANCH", "").strip()
     if branch_id:
         return branch_id
 
-    session_id = os.environ.get("CLAUDE_SESSION_ID", "").strip()
+    session_id = _resolve_session_id()
     if not session_id:
         return ""
     try:
@@ -339,6 +358,24 @@ def acquire_merge_lock(lock_path, target_branch):
     return True
 
 
+def _approved_sentinel_sha(approved_path):
+    """Return pinned 64-hex sha256 inside report.approved if hash-bound, else ''."""
+    try:
+        with open(approved_path, "r", encoding="utf-8") as f:
+            raw = f.read().strip()
+    except OSError:
+        return ""
+    if not raw:
+        return ""
+    m = re.fullmatch(r"(?:sha256:)?([0-9a-f]{64})", raw)
+    return m.group(1) if m else "__INVALID__"
+
+
+def _report_sha256(report_path):
+    with open(report_path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def begin_merge(conductor_dir, target_branch):
     """Acquire the merge lock and explicitly enter merge_pending."""
     if not BRANCH_ID_RE.fullmatch(target_branch):
@@ -358,7 +395,8 @@ def begin_merge(conductor_dir, target_branch):
 
         fresh_lock = acquire_merge_lock(paths["lock"], target_branch)
         if fresh_lock:
-            # A sentinel approves one verification attempt, not every future retry.
+            # Always wipe any pre-existing sentinel on a fresh lock so a branch can
+            # never self-approve before begin-merge (R2).
             try:
                 os.unlink(paths["approved"])
             except FileNotFoundError:
@@ -379,6 +417,43 @@ def begin_merge(conductor_dir, target_branch):
 
     render_branch_map(conductor_dir)
     print(f"{target_branch}: merge_pending")
+    return 0
+
+
+def approve_merge(conductor_dir, target_branch, verified_sha):
+    """Write a hash-bound approval sentinel ONLY while lock is held and report digest matches."""
+    if not BRANCH_ID_RE.fullmatch(target_branch):
+        print(f"invalid branch id: {target_branch!r}", file=sys.stderr)
+        return 1
+    sha = (verified_sha or "").strip().lower()
+    if sha.startswith("sha256:"):
+        sha = sha[7:]
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        print(f"invalid verified sha256: {verified_sha!r}", file=sys.stderr)
+        return 1
+    paths = merge_paths(conductor_dir, target_branch)
+    try:
+        _, _, branch = registry_branch(conductor_dir, target_branch)
+        if branch.get("status") != "merge_pending":
+            raise RuntimeError(f"cannot approve {target_branch} from state {branch.get('status')!r}; run begin-merge first")
+        owner = lock_owner(paths["lock"])
+        if owner != target_branch:
+            raise RuntimeError(f"merge lock is not held by {target_branch} (owner={owner!r})")
+        if not os.path.isfile(paths["report"]):
+            raise RuntimeError(f"completion report missing: {paths['report']}")
+        live_sha = _report_sha256(paths["report"])
+        if live_sha != sha:
+            raise RuntimeError(
+                f"completion-report.md changed after verification (verified={sha}, live={live_sha})"
+            )
+        with open(paths["approved"], "w", encoding="utf-8") as f:
+            f.write(f"sha256:{sha}\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except (OSError, RuntimeError) as e:
+        print(f"could not approve merge: {e}", file=sys.stderr)
+        return 1
+    print(f"{target_branch}: approved sha256:{sha}")
     return 0
 
 
@@ -578,6 +653,12 @@ def finalize_merge(conductor_dir, target_branch, record_path):
                 raise RuntimeError(f"merge lock missing for {target_branch}")
             if not os.path.isfile(paths["approved"]):
                 raise RuntimeError(f"approval sentinel missing: {paths['approved']}")
+            pinned = _approved_sentinel_sha(paths["approved"])
+            if not pinned or pinned == "__INVALID__" or pinned != _report_sha256(paths["report"]):
+                raise RuntimeError(
+                    f"approval sentinel must pin the live completion-report.md sha256 for {target_branch} "
+                    "(use `registry.py approve-merge .conductor <id> <sha256>`)"
+                )
 
         record = validate_merge_record(paths, target_branch)
         binding_paths = binding_paths_for(conductor_dir, branch, target_branch)
@@ -738,6 +819,11 @@ def main(argv):
             print("usage: registry.py begin-merge <conductor_dir> <branch_id>", file=sys.stderr)
             return 2
         return begin_merge(conductor_dir, argv[3])
+    if cmd == "approve-merge":
+        if len(argv) != 5:
+            print("usage: registry.py approve-merge <conductor_dir> <branch_id> <verified_sha256>", file=sys.stderr)
+            return 2
+        return approve_merge(conductor_dir, argv[3], argv[4])
     if cmd == "abort-merge":
         if len(argv) != 4:
             print("usage: registry.py abort-merge <conductor_dir> <branch_id>", file=sys.stderr)

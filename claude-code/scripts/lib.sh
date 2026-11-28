@@ -47,6 +47,12 @@ if [ -n "$CD_DIR" ] && [ -f "$CD_REGISTRY" ]; then
   if [ -f "$_binding" ]; then
     ROLE="$(jq -r '.role // "unbound"' "$_binding" 2>/dev/null || echo unbound)"
     BRANCH_ID="$(jq -r '.branch_id // empty' "$_binding" 2>/dev/null || true)"
+  elif [ "${CD_ROLE:-}" = "secretary" ] || [ "${CD_BRANCH:-}" = "CD-S01" ]; then
+    ROLE="secretary"
+    BRANCH_ID="CD-S01"
+  elif [ "${CD_ROLE:-}" = "explainer" ] || [ "${CD_BRANCH:-}" = "CD-E01" ]; then
+    ROLE="explainer"
+    BRANCH_ID="CD-E01"
   else
     _master_sid="$(jq -r '.master.session_id // empty' "$CD_REGISTRY" 2>/dev/null || true)"
     if [ -z "$_master_sid" ]; then ROLE="master_candidate"
@@ -58,14 +64,15 @@ fi
 
 cd_is_master() { [ "$ROLE" = "master" ] || [ "$ROLE" = "master_candidate" ]; }
 
-# Resolve a tool file_path to an absolute path (best effort).
+# Resolve a tool file_path to a canonical normalized absolute path (blocks ../ traversal).
 cd_abspath() {
-  local p="$1"
+  local p="$1" raw
   [ -z "$p" ] && return 1
   case "$p" in
-    /*) printf '%s' "$p" ;;
-    *)  printf '%s' "${CD_CWD:-$PWD}/$p" ;;
+    /*) raw="$p" ;;
+    *)  raw="${CD_CWD:-$PWD}/$p" ;;
   esac
+  realpath -m "$raw" 2>/dev/null || python3 -c 'import os,sys; print(os.path.realpath(os.path.abspath(sys.argv[1])))' "$raw" 2>/dev/null || printf '%s' "$raw"
 }
 
 # Emit a PreToolUse decision as JSON and exit 0.

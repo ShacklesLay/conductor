@@ -19,16 +19,28 @@ substitutions:
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-explainer"
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-explainer"
 
 claude_preamble: |
   Environment:
-  !`echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
+  !`R="${CLAUDE_PLUGIN_ROOT}"; E="$(bash "$R/scripts/cd-tmux.sh" probe-env 2>/dev/null || echo none)"; echo "project-root: $PWD"; echo "runtime: $E"; if [ "$E" != "none" ]; then P="$(bash "$R/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "runtime: tab/pane ${P%%|*} (${P##*|}) is already CD-E01 — retire/reset or focus it"; else echo "runtime: $E available, no CD-E01 tab/pane yet — spawn it"; fi; else echo "runtime: NOT available — give the user the manual steps"; fi`
 
 codex_preamble: |
-  **Step 0 — probe the environment** (is CD-E01 already open? is tmux available?). Run and
+  **Step 0 — probe the environment** (is CD-E01 already open? is Orca/tmux available?). Run and
   read the output (`$CODEX_HOME/skills/cd-explainer/scripts` is a symlink to the shared
   scripts):
 
   ```bash
-  echo "project-root: $PWD"; if [ -n "$TMUX" ]; then P="$(bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-explainer/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already CD-E01 — wipe it fresh (/clear) and focus, don't respawn"; else echo "tmux: available, no CD-E01 pane yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi
+  R="${CODEX_HOME:-$HOME/.codex}/skills/cd-explainer"; E="$(bash "$R/scripts/cd-tmux.sh" probe-env 2>/dev/null || echo none)"
+  echo "project-root: $PWD"; echo "runtime: $E"
+  if [ "$E" != "none" ]; then P="$(bash "$R/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "tab/pane: ${P%%|*} (${P##*|}) is already CD-E01 — retire/reset or focus it"; else echo "tab/pane: available ($E), no CD-E01 yet — spawn it"; fi; else echo "runtime: NOT available — give the user the manual steps"; fi
+  ```
+
+agy_preamble: |
+  **Step 0 — probe the environment** (is CD-E01 already open? is Orca/tmux available?). Run and read the output:
+
+  ```bash
+  R="${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-explainer"; E="$(bash "$R/scripts/cd-tmux.sh" probe-env 2>/dev/null || echo none)"
+  echo "project-root: $PWD"; echo "runtime: $E"
+  if [ "$E" != "none" ]; then P="$(bash "$R/scripts/cd-tmux.sh" find-pane "CD-E01" 2>/dev/null)"; if [ -n "$P" ]; then echo "tab/pane: ${P%%|*} (${P##*|}) is already CD-E01 — retire/reset or focus it"; else echo "tab/pane: available ($E), no CD-E01 yet — spawn it"; fi; else echo "runtime: NOT available — give the user the manual steps"; fi
   ```

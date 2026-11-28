@@ -16,12 +16,15 @@ substitutions:
   "@@SID@@":
     claude: "${CLAUDE_SESSION_ID}"
     codex: "${CODEX_THREAD_ID}"
+    agy: '$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" session-id)'
   "@@PANE@@":
     claude: '${PANE:-}'
     codex: '${PANE:-}'
+    agy: '${PANE:-}'
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-propose"
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-propose"
 
 claude_preamble: |
   Context (runs before you act):
@@ -35,9 +38,24 @@ codex_preamble: |
   ```bash
   PANE="$(python3 "@@PLUGIN_ROOT@@/scripts/session-pane.py" "@@SID@@")"; echo "current pane: $PANE"; D=".conductor"; echo "date: $(date +%F)"; echo "session: ${CODEX_THREAD_ID}"
   mkdir -p "$D/inbox"; echo "inbox: $(ls -1 "$D/inbox" 2>/dev/null | grep -c .) pending"; ls -1 "$D/inbox" 2>/dev/null | sed 's/^/  - /'
-  if [ -n "$TMUX" ]; then P="$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"
-    [ -n "$P" ] && echo "master pane: ${P%%|*}" || echo "master pane: NOT FOUND — print the paste-in command instead"
-  else echo "master pane: not in tmux"; fi
+  if [ "$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" probe-env 2>/dev/null)" != "none" ]; then P="$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"
+    [ -n "$P" ] && echo "master tab/pane: ${P%%|*}" || echo "master tab/pane: NOT FOUND — print the paste-in command instead"
+  else echo "master tab/pane: not in orca or tmux"; fi
+  ```
+
+  Request: `$ARGUMENTS`
+
+agy_preamble: |
+  **Step 0 — gather context.** Run and read the output:
+
+  ```bash
+  R="@@PLUGIN_ROOT@@"; SID="$(bash "$R/scripts/cd-tmux.sh" session-id)"
+  PANE="${ORCA_TERMINAL_HANDLE:-$(python3 "$R/scripts/session-pane.py" "$SID" 2>/dev/null || true)}"
+  echo "current tab/pane: $PANE"; D=".conductor"; echo "date: $(date +%F)"; echo "session: $SID"
+  mkdir -p "$D/inbox"; echo "inbox: $(ls -1 "$D/inbox" 2>/dev/null | grep -c .) pending"; ls -1 "$D/inbox" 2>/dev/null | sed 's/^/  - /'
+  if [ "$(bash "$R/scripts/cd-tmux.sh" probe-env 2>/dev/null)" != "none" ]; then MP="$(bash "$R/scripts/cd-tmux.sh" find-pane master 2>/dev/null)"
+    [ -n "$MP" ] && echo "master tab/pane: ${MP%%|*}" || echo "master tab/pane: NOT FOUND — print the paste-in command instead"
+  else echo "master tab/pane: not in orca or tmux"; fi
   ```
 
   Request: `$ARGUMENTS`

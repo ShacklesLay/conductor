@@ -1,6 +1,6 @@
 interface:
   display_name: Broadcast to Branches
-  short_description: One-way message to branch panes.
-  default_prompt: Use $cd-broadcast "<message>" [CD-001 …|--all-active] to push a one-way instruction into live branch panes.
+  short_description: Orca mailbox broadcast (alias of cd-notify --all-active).
+  default_prompt: Use $cd-broadcast "<message>" [--all-active | CD-001 …] to broadcast via Orca mailbox.
 policy:
   allow_implicit_invocation: false

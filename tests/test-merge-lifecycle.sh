@@ -94,6 +94,12 @@ run_registry() {
   python3 "$REGISTRY" "$@" "$root/.conductor"
 }
 
+approve_branch() {
+  local project="$1" branch="$2" sha
+  sha="$(sha256sum "$project/.conductor/branches/$branch/completion-report.md" | awk '{print $1}')"
+  python3 "$REGISTRY" approve-merge "$project/.conductor" "$branch" "$sha" >/dev/null
+}
+
 # Happy path: fresh begin invalidates a stale approval; idempotent begin preserves
 # the current approval; finalize archives before committing and cleans identity.
 happy="$(make_project happy CD-HAPPY:report_ready:old-session)"
@@ -105,7 +111,7 @@ python3 "$REGISTRY" begin-merge "$happy/.conductor" CD-HAPPY >/dev/null
 [[ "$(status_of "$happy" CD-HAPPY)" == "merge_pending" ]] || fail "begin did not enter merge_pending"
 [[ "$(cat "$happy/.conductor/.merge-lock")" == "CD-HAPPY" ]] || fail "wrong lock owner"
 [[ ! -e "$happy/.conductor/branches/CD-HAPPY/report.approved" ]] || fail "fresh begin kept stale approval"
-touch "$happy/.conductor/branches/CD-HAPPY/report.approved"
+approve_branch "$happy" CD-HAPPY
 python3 "$REGISTRY" begin-merge "$happy/.conductor" CD-HAPPY >/dev/null
 [[ -e "$happy/.conductor/branches/CD-HAPPY/report.approved" ]] || fail "idempotent begin removed live approval"
 write_record "$happy" CD-HAPPY
@@ -143,7 +149,7 @@ if python3 "$REGISTRY" finalize-merge "$rejected/.conductor" CD-REJECT \
 fi
 [[ "$(status_of "$rejected" CD-REJECT)" == "merge_pending" ]] || fail "failed finalize changed state"
 cp "$rejected/.conductor/branches/CD-REJECT/merge-record.md" "$rejected/other-record.md"
-touch "$rejected/.conductor/branches/CD-REJECT/report.approved"
+approve_branch "$rejected" CD-REJECT
 if python3 "$REGISTRY" finalize-merge "$rejected/.conductor" CD-REJECT \
   "$rejected/other-record.md" >/dev/null 2>&1; then
   fail "non-canonical merge record was accepted"
@@ -165,7 +171,7 @@ fi
 # Archive creation failure leaves state/lock untouched.
 archive_fail="$(make_project archive-fail CD-ARCHIVE:report_ready:)"
 python3 "$REGISTRY" begin-merge "$archive_fail/.conductor" CD-ARCHIVE >/dev/null
-touch "$archive_fail/.conductor/branches/CD-ARCHIVE/report.approved"
+approve_branch "$archive_fail" CD-ARCHIVE
 write_record "$archive_fail" CD-ARCHIVE
 mkdir -p "$archive_fail/.conductor/snapshots"
 printf 'not a directory\n' > "$archive_fail/.conductor/snapshots/merges"
@@ -180,7 +186,7 @@ fi
 # state remains merge_pending, and a normal retry completes without duplication.
 write_fail="$(make_project write-fail CD-WRITE:report_ready:)"
 python3 "$REGISTRY" begin-merge "$write_fail/.conductor" CD-WRITE >/dev/null
-touch "$write_fail/.conductor/branches/CD-WRITE/report.approved"
+approve_branch "$write_fail" CD-WRITE
 write_record "$write_fail" CD-WRITE
 python3 - "$REGISTRY" "$write_fail/.conductor" <<'PY'
 import importlib.util
@@ -348,7 +354,7 @@ printf '%s' "$denied" | jq -e \
 ledger="$(make_project ledger CD-LEDGER:report_ready: CD-ROT:retired:)"
 touch "$ledger/.conductor/branches/CD-LEDGER/report.approved"
 python3 "$REGISTRY" begin-merge "$ledger/.conductor" CD-LEDGER >/dev/null
-touch "$ledger/.conductor/branches/CD-LEDGER/report.approved"
+approve_branch "$ledger" CD-LEDGER
 write_record "$ledger" CD-LEDGER
 ledger_err="$("$(command -v python3)" "$REGISTRY" finalize-merge "$ledger/.conductor" CD-LEDGER \
   "$ledger/.conductor/branches/CD-LEDGER/merge-record.md" 2>&1 >/dev/null)" \
@@ -360,7 +366,7 @@ grep -q "CD-ROT: invalid status" <<<"$ledger_err" \
 clean="$(make_project clean CD-CLEAN:report_ready:)"
 touch "$clean/.conductor/branches/CD-CLEAN/report.approved"
 python3 "$REGISTRY" begin-merge "$clean/.conductor" CD-CLEAN >/dev/null
-touch "$clean/.conductor/branches/CD-CLEAN/report.approved"
+approve_branch "$clean" CD-CLEAN
 write_record "$clean" CD-CLEAN
 clean_err="$(python3 "$REGISTRY" finalize-merge "$clean/.conductor" CD-CLEAN \
   "$clean/.conductor/branches/CD-CLEAN/merge-record.md" 2>&1 >/dev/null)"

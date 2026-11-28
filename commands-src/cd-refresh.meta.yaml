@@ -1,7 +1,6 @@
-# Engine-neutral metadata for the `cd-refresh` command (master-only). Preamble blocks
-# were extracted verbatim from the original claude command to preserve behavior.
+# Engine-neutral metadata for the `cd-refresh` command (master-only).
 name: cd-refresh
-description: Reset ONE branch's context — persist its wip, retire its session, and respawn from brief + ledger + wip. Master-only; other branches keep running.
+description: Reset ONE branch's context — persist its ledger + pruned wip, retire its Orca tab, and respawn fresh from brief + ledger + wip. Master-only; other branches keep running.
 allowed_tools:
 - Read
 - Bash
@@ -15,24 +14,29 @@ substitutions:
   '@@PLUGIN_ROOT@@':
     claude: ${CLAUDE_PLUGIN_ROOT}
     codex: ${CODEX_HOME:-$HOME/.codex}/skills/cd-refresh
-claude_preamble: 'Refresh target: `$ARGUMENTS` — reset its context by reseeding a **fresh** session from `brief.md` + `ledger.md` + `wip.md`, dropping the accumulated transcript. Run this **from the master**. This resets ONE branch while every other branch keeps running.
-
-
-  State of `$ARGUMENTS` right now (brief exists? pane running? wip age?):
-
-  !`B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CLAUDE_PLUGIN_ROOT}"; if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; if [ -f "$D/wip.md" ]; then echo "wip.md: present ($(wc -l < "$D/wip.md") lines, mtime $(date -r "$D/wip.md" ''+%H:%M:%S'' 2>/dev/null))"; else echo "wip.md: MISSING — a fresh respawn would have no control-state checkpoint and must reconstruct from brief + ledger. Persist first."; fi; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "pane: ${P%%|*} running ''${P##*|}''"; else echo "pane: none for $B (not currently open — respawn will use on-disk wip.md as-is)"; fi; fi`
-
-  '
-codex_preamble: '**Step 0 — check the refresh target** (brief present? pane running? wip age?). (`$CODEX_HOME/skills/cd-refresh/scripts` is a symlink to the shared scripts.) Run and read:
-
-
+    agy: ${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-refresh
+claude_preamble: |
+  Refresh target `$ARGUMENTS`:
+  !`B="$ARGUMENTS"; D=".conductor/branches/$B"; R="@@PLUGIN_ROOT@@"; if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: $(wc -l < "$D/wip.md") lines" || echo "wip.md: MISSING"; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "tab: ${P%%|*} (${P##*|})" || echo "tab: none"; fi`
+codex_preamble: |
+  **Step 0 — check refresh target:**
   ```bash
-
-  B="$ARGUMENTS"; D=".conductor/branches/$B"; R="${CODEX_HOME:-$HOME/.codex}/skills/cd-refresh"
-
-  if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — run /conductor-cc:cd-branch first, nothing to refresh."; else echo "brief: ok"; [ -f "$D/wip.md" ] && echo "wip.md: present ($(wc -l < "$D/wip.md") lines)" || echo "wip.md: MISSING — a fresh respawn would have no control-state checkpoint and must reconstruct from brief + ledger. Persist first."; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "pane: ${P%%|*} running ''${P##*|}''" || echo "pane: none for $B"; fi
-
+  B="$ARGUMENTS"; D=".conductor/branches/$B"; R="@@PLUGIN_ROOT@@"
+  if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — nothing to refresh."
+  else echo "brief: ok"
+    [ -f "$D/wip.md" ] && echo "wip.md: $(wc -l < "$D/wip.md") lines" || echo "wip.md: MISSING"
+    P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"
+    [ -n "$P" ] && echo "tab: ${P%%|*} (${P##*|})" || echo "tab: none"
+  fi
   ```
-
-
-  The respawn step below launches a `claude` branch; for a codex branch, swap the spawn command to `codex --dangerously-bypass-hook-trust` (see /conductor-cc:cd-enter for the exact codex spawn form).'
+agy_preamble: |
+  **Step 0 — check refresh target:**
+  ```bash
+  B="$ARGUMENTS"; D=".conductor/branches/$B"; R="@@PLUGIN_ROOT@@"
+  if [ ! -f "$D/brief.md" ]; then echo "NO brief for $B — nothing to refresh."
+  else echo "brief: ok"
+    [ -f "$D/wip.md" ] && echo "wip.md: $(wc -l < "$D/wip.md") lines" || echo "wip.md: MISSING"
+    P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"
+    [ -n "$P" ] && echo "tab: ${P%%|*} (${P##*|})" || echo "tab: none"
+  fi
+  ```

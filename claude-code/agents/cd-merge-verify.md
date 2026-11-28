@@ -158,8 +158,7 @@ the branch was.
 
 ## 5. Decide
 
-- **APPROVE** only if criteria are met and the evidence is yours. Then create the sentinel:
-  `touch ".conductor/branches/<branch-id>/report.approved"`
+- **APPROVE** only if criteria are met and the evidence is yours. Include the verified `sha256sum` of `completion-report.md` in your verdict; if the merge lock is already held by `<branch-id>`, record it via `python3 "<plugin-root>/scripts/registry.py" approve-merge .conductor <branch-id> <sha256>` (otherwise return the digest for the master to pass to `approve-merge` after `begin-merge`).
 - **REJECT** otherwise. Do NOT create the sentinel. Name what would make it pass.
 
 Report a soft flag (a small numeric discrepancy, an over-long merge note) as a non-blocking

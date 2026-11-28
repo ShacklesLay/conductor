@@ -36,6 +36,13 @@ is_archive_target() {
     *) absolute="$(realpath -m "${CD_CWD:-$PWD}/$target" 2>/dev/null || true)" ;;
   esac
   case "$absolute" in "$archive_root"*) return 0 ;; esac
+  if [ "$ROLE" = "branch" ] || [ "$ROLE" = "explainer" ] || [ "$ROLE" = "dispatch" ]; then
+    case "$absolute" in
+      "$(realpath -m "$CD_DIR/branches")"/*/report.approved|"$(realpath -m "$CD_DIR/branches")"/*/merge-record.md)
+        return 0
+        ;;
+    esac
+  fi
   return 1
 }
 
@@ -48,19 +55,56 @@ deny_archive_write() {
   exit 0
 }
 
+deny_secretary_write() {
+  local target="$1"
+  local reason="Secretary (CD-S01) is read-only across project files and Conductor master records ($target). Write only under .conductor/branches/CD-S01/."
+  jq -nc --arg r "$reason" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' 2>/dev/null \
+    || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretary (CD-S01) is read-only."}}'
+  exit 0
+}
+
+sec_root="$(realpath -m "$CD_DIR/branches/CD-S01")/"
+check_secretary_target() {
+  [ "$ROLE" = "secretary" ] || [ "${CD_ROLE:-}" = "secretary" ] || return 0
+  local target="$1" absolute
+  [ -n "$target" ] || return 0
+  case "$target" in
+    /*) absolute="$(realpath -m "$target" 2>/dev/null || true)" ;;
+    *) absolute="$(realpath -m "${CD_CWD:-$PWD}/$target" 2>/dev/null || true)" ;;
+  esac
+  case "$absolute" in
+    "$sec_root"*) return 0 ;;
+    *) deny_secretary_write "$target" ;;
+  esac
+}
+
 case "$CD_TOOL" in
   apply_patch)
     patch="$(printf '%s' "$CD_HOOK_INPUT" | jq -r '.tool_input.input // empty' 2>/dev/null || true)"
     while IFS= read -r target; do
+      check_secretary_target "$target"
       is_archive_target "$target" && deny_archive_write
     done < <(
       printf '%s\n' "$patch" |
-        sed -n 's/^\*\*\* \(Add\|Update\|Delete\) File: //p'
+        sed -n -e 's/^\*\*\* \(Add\|Update\|Delete\) File: //p' -e 's/^\*\*\* Move to: //p'
     )
     ;;
-  Edit|Write|MultiEdit)
-    target="$(printf '%s' "$CD_HOOK_INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null || true)"
+  Edit|Write|MultiEdit|NotebookEdit)
+    target="$(printf '%s' "$CD_HOOK_INPUT" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null || true)"
+    check_secretary_target "$target"
     is_archive_target "$target" && deny_archive_write
+    ;;
+  exec_command|shell|shell_command|Bash)
+    if [ "$ROLE" = "secretary" ] || [ "${CD_ROLE:-}" = "secretary" ]; then
+      cmd="$(printf '%s' "$CD_HOOK_INPUT" | jq -r '.tool_input.cmd // .tool_input.command // (.tool_input.command | if type=="array" then join(" ") else empty end) // empty' 2>/dev/null || true)"
+      reason="$(python3 "$SCRIPT_DIR/../claude-code/scripts/secretary_cmd_guard.py" "$cmd" 2>/dev/null)" || {
+        jq -nc --arg r "${reason:-Secretary (CD-S01) shell write-lock: command blocked.}" \
+          '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' 2>/dev/null \
+          || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretary (CD-S01) shell write-lock."}}'
+        exit 0
+      }
+    fi
     ;;
 esac
 exit 0

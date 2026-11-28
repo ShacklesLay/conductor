@@ -1,98 +1,48 @@
-Steps (the completion report is the only branch artifact you may read; never read branch working history):
+Steps (read ONLY `completion-report.md`; never read branch working history):
 
-1. **Check Step 0 — preflight first, then the lifecycle.**
+### Modes & Verification Tiers
+- **Single card:** `/cd-merge CD-NNN [--light|--deep]`
+- **Batch mode:** `/cd-merge --batch CD-AAA CD-BBB ...` (or `--batch --all-ready` for all `report_ready` cards):
+  1. Step 0 already ran read-only preflight across all cards with no lock; exclude any `PREFLIGHT FAILED` card immediately and report its copy-pasteable fixes.
+  2. Fan out isolated read-only verifiers in parallel across the passing cards. Each verifier returns `VERDICT: APPROVE|REJECT` and the exact `completion-report.md` SHA-256 it verified (read-only; nothing is written before the lock).
+  3. **Serialize the lock-holding commit phase one card at a time**: for each APPROVED card, run `registry.py begin-merge ".conductor" "$B"` (acquires lock & wipes any pre-existing sentinel) → `registry.py approve-merge ".conductor" "$B" "<verified-sha256>"` (fails closed if `completion-report.md` changed since verification) → adjudicate & write `merge-record.md` → `registry.py finalize-merge` (re-checks the pinned digest) → `retire-branch "$B"`.
+- **Verification tiering** (passed to the verifier; never skips independent verification):
+  - **`--light` (Standard tier — routine cards):** localized scripts, docs, single-consumer changes — verify deliverables, run the card's own gates, confirm zero diff in forbidden areas, validate PGDs/invariants.
+  - **`--deep` (Deep tier — framework / infra / shared-data / gate / scoreboard cards):** full adversarial verification — independent recomputation, meta-counterexample, and clean-checkout rebuild when applicable.
 
-   a. **Preflight (mechanical, no lock).** `scripts/merge_preflight.py` ran before `begin-merge`
-      and checked the shared index for staged ghost entries, the report for its mandatory
-      sections, each commit's file list, any declared artifact digest, and the invariants
-      ledger against the format limits declared in its own header (the project's own checker
-      is what runs; projects without a ledger or a checker are unaffected).
+### Per-Card Merge Flow
 
-      - `VERDICT: FAIL` → the lifecycle was never started: **no lock, no sentinel, so do NOT run
-        `abort-merge`** — there is nothing to abort. Return the printed fixes to the branch
-        verbatim (they are copy-pasteable) and stop. **Never spawn the verifier on a card that
-        failed preflight**: a card certain to be rejected must not hold the global merge lock
-        while other cards queue, and a 10–30 minute verify pass must not be spent on a defect a
-        one-second check already named.
-      - `PREFLIGHT COULD NOT RUN` → not a pass. Proceed, but tell the verifier to perform the
-        mechanical checks itself.
-      - Warnings are not blocking, but each one is a question the verify pass must answer.
-      - **If the card writes a gitignored data product**, re-run it read-only (it takes no lock)
-        with `--artifact <product path>` and require every number in the report to be locked to
-        that digest before verifying anything else. `git status` cannot see a product being
-        rewritten after the report measured it.
-
-      Repo root, subdirectory prefix and ignore rules are derived from git, so nothing about a
-      project is hardcoded. A project that wants extra mandatory report sections or standing
-      artifact paths declares them in the optional `.conductor/preflight.json`
-      (`extra_report_sections`, `artifact_paths`); its absence is the normal case.
-
-   b. **Lifecycle.** The preamble must then have successfully run `begin-merge`, which atomically
-      acquired `.conductor/.merge-lock` and changed `report_ready → merge_pending`. If it reported
-      an error, stop; never overwrite another branch's lock.
+1. **Check Step 0 — preflight first, then lifecycle.**
+   - `VERDICT: FAIL` → lifecycle was never started: **no lock, no sentinel, so do NOT run `abort-merge`**. Return the fixes verbatim and stop. **Never spawn the verifier on a card that failed preflight.**
+   - `PREFLIGHT COULD NOT RUN` → not a pass; tell the verifier to run mechanical checks itself.
+   - **Gitignored data product:** re-run read-only with `--artifact <product path>` and require numbers locked to that digest.
+   - Single-card mode must have succeeded in `begin-merge` (`report_ready → merge_pending`, `.conductor/.merge-lock` held). Never overwrite another branch's lock.
 
 2. **Verify first.** @@VERIFY_STEP@@
 
-3. **If REJECTED:** do not merge. Summarize what is missing, then run:
-
+3. **If REJECTED:** summarize what is missing, then release the lock (post-lock path only — never run on a preflight failure):
    ```bash
-   B="$ARGUMENTS"
    python3 "@@PLUGIN_ROOT@@/scripts/registry.py" abort-merge ".conductor" "$B"
    ```
 
-   This returns `merge_pending → report_ready`, removes this attempt's approval sentinel, and
-   releases only this branch's lock. Stop after reporting the rejection. (This is the
-   post-lock path — a verifier REJECT. A **preflight** failure never took the lock and must not
-   be aborted; see Step 1a.)
-
-4. **If APPROVED, adjudicate every Proposed Global Decision explicitly.** Record exactly one
-   disposition per item: `accepted`, `rejected`, `deferred`, or `needs_user`, with a short reason
-   and durable destination.
-
-   - Generic default: `needs_user`; ask the user before treating the decision as binding.
-   - A project convention may explicitly delegate **low-risk acceptance** to the master. Without
-     that explicit delegation, do not infer permission.
-   - `deferred` must include its trigger/owner. `needs_user` must state the unresolved question.
+4. **If APPROVED, adjudicate every Proposed Global Decision explicitly.** Record one disposition per item: `accepted`, `rejected`, `deferred`, or `needs_user`, with reason and durable destination.
+   - Generic default: `needs_user`; ask the user before treating as binding unless a project convention explicitly delegates low-risk acceptance.
+   - `deferred` includes trigger/owner; `needs_user` states the unresolved question.
    - Accepted but task-specific/history-only decisions stay in the merge archive.
-   - Only unresolved `deferred`/`needs_user` items that affect current work may temporarily enter
-     `master-snapshot.md`. Remove them when resolved. A completed branch summary or accepted
-     decision never enters the active snapshot merely because a merge happened.
+   - Only unresolved `deferred`/`needs_user` items affecting active work may temporarily enter `master-snapshot.md` (remove once resolved).
 
-5. **Gate every non-empty candidate invariant before choosing a destination.** It may enter
-   `.conductor/INVARIANTS.md` only when all six answers are evidenced:
+5. **Gate every non-empty candidate invariant.** Admit to `.conductor/INVARIANTS.md` only if **All six gates pass** (evidenced, never intuited):
+   1. Cross-branch (≥2 future branches/task classes)
+   2. Stable (not tied to ephemeral code/paths/policy)
+   3. Global-startup value (forgetting at session start is materially worse than read-on-demand)
+   4. High-cost recurrence (real recurrence or concrete counterfactual cost)
+   5. Novel (not already covered by AGENTS/CLAUDE/INVARIANTS/skills/docs)
+   6. Executable (one line: scope + trigger + action + tradeoff)
 
-   1. **Cross-branch:** names at least two future branches or recurring task classes that will use it.
-   2. **Stable:** does not depend on code, paths, services, or policy expected to change soon.
-   3. **Global-startup value:** forgetting it at session start is materially worse than discovering
-      it from the relevant doc/runbook/skill when triggered.
-   4. **High-cost recurrence:** cites a real recurrence or a concrete counterfactual failure and cost.
-   5. **Novel:** checks current AGENTS/CLAUDE instructions, active invariants, skill descriptions,
-      and natural docs/runbooks; semantic coverage counts even when wording differs.
-   6. **Executable:** one line states scope + trigger + required action + tradeoff.
+   Route otherwise to: existing invariant (dedupe/replace), existing doc/runbook, existing/new skill (follow-up branch if implementation is needed), or merge archive only.
+   **Hard capacity:** at most **40 active invariant entries** and at most **10,000 Unicode code points** in `INVARIANTS.md` (at capacity, dedupe/replace/graduate/retire an existing entry in the same merge, else route/archive).
 
-   Missing evidence means “do not inject globally,” not “fill it in from intuition.” Route each
-   candidate explicitly:
-
-   | Destination | Use when |
-   |---|---|
-   | Existing invariant (dedupe/replace) | Same rule already exists; update provenance only if useful. |
-   | `INVARIANTS.md` | All six gates pass and the rule is a compact awareness constraint. |
-   | Existing doc/runbook | Domain-local or read-on-demand knowledge has a natural SoT. |
-   | Existing/new skill | A reusable multi-step invoked workflow; check semantic overlap before creating one. |
-   | Merge archive only | Task-specific, unstable, redundant, or insufficiently evidenced. |
-
-   Project-file or skill changes still obey the master write firewall: create a follow-up branch
-   when routing requires implementation. Do not temporarily park such content in INVARIANTS.
-
-   **Hard capacity after this merge:** at most **40 active invariant entries** and at most **10,000
-   Unicode code points** in `INVARIANTS.md`. At capacity, admit a new entry only by deduping,
-   replacing, graduating, or explicitly retiring an existing entry in this same merge; otherwise
-   archive/re-route the candidate. Never exceed either limit, even transiently in the final file.
-
-6. **Write the canonical short merge record** at
-   `.conductor/branches/$ARGUMENTS/merge-record.md`. Compute the report digest with
-   `sha256sum`. Use this exact structure:
-
+6. **Write canonical short merge record** at `.conductor/branches/<B>/merge-record.md` (compute `sha256sum` of `completion-report.md`):
    ```markdown
    # Merge Record: CD-NNN
 
@@ -102,67 +52,29 @@ Steps (the completion report is the only branch artifact you may read; never rea
    - verifier: APPROVE
 
    ## Summary
-   <the report's Suggested Merge Note, terminology-normalized, <=150 words>
+   <Suggested Merge Note, terminology-normalized, <=150 words>
 
    ## Proposed Global Decisions
-   <one line per decision:
-   "- <decision>: accepted|rejected|deferred|needs_user — <reason>; destination=<path/layer>";
-   or exactly "- none">
+   - none
 
    ## Candidate invariant dispositions
-   <one line per candidate:
-   "- <candidate>: deduped|admitted|routed|archived|retired — <evidence/destination>";
-   or exactly "- none">
+   - none
 
    ## Snapshot delta
    - none
    ```
+   (For reopened branches, `finalize-merge` preserves the first archive and writes each later round under `.conductor/snapshots/merges/CD-NNN/<report-sha256>.md`.)
 
-   `Snapshot delta` lists only active unresolved items added/updated/removed during this merge.
-   The default is `none`. The branch-local record is the source for an immutable deterministic
-   archive at `.conductor/snapshots/merges/CD-NNN.md`.
-   For a reopened branch, the core preserves that first archive and creates each later
-   closeout under `.conductor/snapshots/merges/CD-NNN/<report-sha256>.md`. It requires
-   `reopen_history` evidence matching the previous archive and records the current archive
-   in the branch's `merge_archive_path` (relative to `.conductor`). Never remove or rewrite
-   an earlier archive to make a second merge fit.
-
-7. **Finalize through the engine-neutral core** (never edit the archive or registry by hand):
-
+7. **Finalize through the engine-neutral core** (never edit archive or registry by hand):
    ```bash
-   B="$ARGUMENTS"
    python3 "@@PLUGIN_ROOT@@/scripts/registry.py" finalize-merge \
      ".conductor" "$B" ".conductor/branches/$B/merge-record.md"
    ```
 
-   Finalization checks the lock, approval sentinel, canonical record path, and report SHA; creates
-   the immutable archive before marking `merged`; then clears the registry binding, binding file,
-   and lock. A failure remains safely retryable. Re-running succeeds only for byte-identical
-   archives. Confirm the Today View with `/conductor-cc:cd-status`.
-
-8. **Retire the merged branch (graceful; tmux pane cleanup is a no-op off-tmux).** Run as ONE Bash call:
-
+8. **Auto-retire merged Orca tab(s) & prune stale runtime state** (closes the finished branch's Orca tab and cleans stale `orca-panes.json` + `bindings/` while preserving `completion-report.md` and `merge-record.md` on disk):
    ```bash
-   B="$ARGUMENTS"
-   # Keep the branch's working files as its detailed run record. completion-report.md and
-   # merge-record.md remain on disk; the immutable short record is under snapshots/merges/.
-   if [ -n "$TMUX" ]; then
-     line=$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" find-pane "$B")
-     pid=${line%%|*}; cmd=${line##*|}
-     if [ -z "$pid" ]; then
-       echo "no pane for $B — nothing to retire"
-     elif [ "$cmd" != "claude" ] && [ "$cmd" != "node" ] && [ "$cmd" != "codex" ]; then
-       echo "pane $pid ($B) runs '$cmd', not an agent session — leaving it"
-     else
-       tmux send-keys -t "$pid" "/exit"; sleep 0.3; tmux send-keys -t "$pid" Enter
-       for i in 1 2 3 4 5 6; do
-         sleep 1
-         c=$(tmux display-message -p -t "$pid" '#{pane_current_command}' 2>/dev/null) || { pid=""; break; }
-         [ "$c" = "claude" ] || [ "$c" = "node" ] || [ "$c" = "codex" ] || break
-       done
-       [ -n "$pid" ] && tmux kill-pane -t "$pid" 2>/dev/null && echo "retired pane for $B"
-     fi
-   fi
+   bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" retire-branch "$B" --prune-merged || true
    ```
+   (In `--batch` mode, pass all merged IDs plus `--prune-merged` in one call.) Confirm the updated state with `/cd-status`.
 
-Explainer-sidecar reports never merge by default.
+Explainer-sidecar and secretary sessions never merge by default.

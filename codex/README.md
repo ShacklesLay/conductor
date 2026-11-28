@@ -23,18 +23,25 @@ quoted text, survives the real hook envelope without truncation.
 
 ## Install
 
-codex reads hooks from the codex home, not from the project, so this is a one-time machine setup:
+Use the idempotent installer scripts so existing Orca (`orca-agent-hook-form=1`) and Feishu hooks in `$CODEX_HOME/hooks.json` are preserved cleanly:
+
+```bash
+bash scripts/install.sh               # installs skills/* + scripts symlinks into $CODEX_HOME/skills/
+bash scripts/install-codex-hooks.sh   # appends Conductor entries into .hooks.{SessionStart,PreToolUse,PostToolUse,Stop}
+```
+
+Manual `jq` append equivalent (if merging into an existing `hooks.json` by hand — do NOT overwrite `.hooks.*` arrays that already hold Orca/Feishu handlers):
 
 ```bash
 CH="${CODEX_HOME:-$HOME/.codex}"
 DIR="$(pwd)/codex"                            # absolute paths required
 cp "$CH/hooks.json" "$CH/hooks.json.bak"      # if you already have hooks
-jq --arg ss "$DIR/session-start.sh" --arg stop "$DIR/stop-wip-nudge.sh" \
-   --arg mg "$DIR/pretooluse-mergegate.sh" --arg post "$DIR/posttooluse-sync.sh" \
-   '.hooks.SessionStart = [{"hooks":[{"type":"command","command":$ss,"timeout":10}]}]
-  | .hooks.Stop         = [{"hooks":[{"type":"command","command":$stop,"timeout":10}]}]
-  | .hooks.PreToolUse   = [{"hooks":[{"type":"command","command":$mg,"timeout":10}]}]
-  | .hooks.PostToolUse  = [{"hooks":[{"type":"command","command":$post,"timeout":10}]}]' \
+jq --arg ss "bash '$DIR/session-start.sh'" --arg stop "bash '$DIR/stop-wip-nudge.sh'" \
+   --arg mg "bash '$DIR/pretooluse-mergegate.sh'" --arg post "bash '$DIR/posttooluse-sync.sh'" \
+   '.hooks.SessionStart = ((.hooks.SessionStart // []) + [{"hooks":[{"type":"command","command":$ss,"timeout":10}]}])
+  | .hooks.Stop         = ((.hooks.Stop         // []) + [{"hooks":[{"type":"command","command":$stop,"timeout":10}]}])
+  | .hooks.PreToolUse   = ((.hooks.PreToolUse   // []) + [{"hooks":[{"type":"command","command":$mg,"timeout":10}]}])
+  | .hooks.PostToolUse  = ((.hooks.PostToolUse  // []) + [{"hooks":[{"type":"command","command":$post,"timeout":10}]}])' \
    "$CH/hooks.json" > /tmp/h.json && mv /tmp/h.json "$CH/hooks.json"
 ```
 

@@ -1,0 +1,6 @@
+interface:
+  display_name: Conductor Secretary
+  short_description: Open or focus the CD-S01 multi-branch secretary.
+  default_prompt: Use $cd-secretary to open or focus the fixed CD-S01 multi-branch coordinator tab.
+policy:
+  allow_implicit_invocation: false

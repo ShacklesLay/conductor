@@ -20,6 +20,7 @@ substitutions:
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-branch"
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-branch"
 
 claude_preamble: |
   Existing branches, waves, and any pending adoption requests:

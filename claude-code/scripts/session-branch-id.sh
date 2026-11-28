@@ -47,6 +47,12 @@ master_sid="$(jq -r '.master.session_id // empty' "$CD_DIR/registry.json" 2>/dev
 # A new session in a reused terminal is not a resumed branch. In particular an
 # app-server may inherit the launcher's old pane for every newly created thread.
 [ "$SOURCE" = resume ] || exit 1
+if [ -z "${TMUX:-}" ] && [ -n "${ORCA_PANE_KEY:-}${ORCA_TERMINAL_HANDLE:-}" ]; then
+  branch_id="$(python3 "$(dirname "$0")/cd-orca.py" recover-branch "$CD_DIR" "$SESSION_ID" 2>/dev/null || true)"
+  valid_branch "$branch_id" || exit 1
+  printf '%s' "$branch_id"
+  exit 0
+fi
 pane="$(python3 "$(dirname "$0")/session-pane.py" "$SESSION_ID")"
 [ -n "$pane" ] || exit 1
 

@@ -1,24 +1,35 @@
-# Engine-neutral metadata for the `cd-status` command (master-only).
-# The preamble has no session-id dependency, so both engines run the SAME bash;
-# only the trigger differs (claude `!` auto-run vs codex explicit Step).
+# Engine-neutral metadata for the `cd-status` command.
 name: cd-status
-description: "Show the Conductor Today View, wave plan, and staleness; optionally relax the read-firewall."
+description: "Show live Conductor Today View driven directly by Orca (`orca worktree ps --json`) + registry.json; supports `--all` across federated sub-conductors (`.conductor/federation.yaml`), `--json`, and `--unlock`/`--lock`."
 
 allowed_tools: ["Bash", "Read"]
-argument_hint: "[--unlock] [--lock]"
+argument_hint: "[--all] [--json] [--unlock] [--lock]"
 
 codex_implicit: false
 interface:
-  display_name: "Conductor Today View"
-  short_description: "Today View + waves + staleness."
-  default_prompt: "Use $cd-status to show the conductor Today View: active/planned/blocked branches, wave plan, and staleness."
+  display_name: "Conductor Live Status"
+  short_description: "Live Orca-driven Today View (--all for federation)."
+  default_prompt: "Use $cd-status [--all] to view real-time Orca branch states (working/done/idle, tool, preview) joined with registry.json."
+
+substitutions:
+  "@@PLUGIN_ROOT@@":
+    claude: "${CLAUDE_PLUGIN_ROOT}"
+    codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-status"
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-status"
 
 claude_preamble: |
-  !`D=".conductor"; if [ ! -f "$D/registry.json" ]; then echo "No .conductor — run /conductor-cc:cd-init."; else jq -r '"project: "+(.project//"?")+"   current wave: "+(.master.current_wave|tostring)' "$D/registry.json" 2>/dev/null; echo; echo "Branches:"; jq -r '.branches | to_entries[] | "  "+.key+"  ["+.value.status+"]  W"+(.value.execution_wave|tostring)+(if ((.value.engine // "claude") != "claude") then "  <"+(.value.engine)+">" else "" end)+"  "+.value.title + (if (.value.stale==true) then "  [STALE]" else "" end)' "$D/registry.json" 2>/dev/null; echo; if [ -f "$D/.firewall-off" ]; then echo "read-firewall: RELAXED (.firewall-off present)"; else echo "read-firewall: ACTIVE"; fi; if [ -f "$D/.merge-lock" ]; then echo "merge in flight: $(cat "$D/.merge-lock")"; fi; fi; true`
+  !`bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" status $ARGUMENTS 2>/dev/null || echo "No .conductor — run /cd-init."`
 
 codex_preamble: |
-  **Step 0 — read the conductor registry state.** Run and read the output:
+  **Step 0 — query live Orca runtime + Conductor registry** (pass `--all` for federated projects in `.conductor/federation.yaml`, or `--json` for raw output):
 
   ```bash
-  D=".conductor"; if [ ! -f "$D/registry.json" ]; then echo "No .conductor — run /conductor-cc:cd-init."; else jq -r '"project: "+(.project//"?")+"   current wave: "+(.master.current_wave|tostring)' "$D/registry.json" 2>/dev/null; echo; echo "Branches:"; jq -r '.branches | to_entries[] | "  "+.key+"  ["+.value.status+"]  W"+(.value.execution_wave|tostring)+(if ((.value.engine // "claude") != "claude") then "  <"+(.value.engine)+">" else "" end)+"  "+.value.title + (if (.value.stale==true) then "  [STALE]" else "" end)' "$D/registry.json" 2>/dev/null; echo; if [ -f "$D/.firewall-off" ]; then echo "read-firewall: RELAXED (.firewall-off present)"; else echo "read-firewall: ACTIVE"; fi; if [ -f "$D/.merge-lock" ]; then echo "merge in flight: $(cat "$D/.merge-lock")"; fi; fi; true`
+  bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" status $ARGUMENTS
+  ```
+
+agy_preamble: |
+  **Step 0 — query live Orca runtime + Conductor registry** (pass `--all` for federated projects in `.conductor/federation.yaml`, or `--json` for raw output):
+
+  ```bash
+  bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" status $ARGUMENTS
   ```

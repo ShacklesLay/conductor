@@ -70,7 +70,7 @@ grep -Fq 'scripts/branch-context.sh' "$REPO/skills/cd-bind/SKILL.md" \
   || fail 'Codex cd-bind bypasses branch-context.sh'
 install_links="$(awk '/^needs_scripts_link=\(/ {capture=1} capture {print} capture && /\)/ {exit}' \
   "$REPO/scripts/install.sh")"
-printf '%s\n' "$install_links" | grep -Eq '(^|[[:space:]()])cd-bind([[:space:]()]|$)' \
+grep -Eq '(^|[[:space:]()])cd-bind([[:space:]()]|$)' <<<"$install_links" \
   || fail 'Codex installer does not link cd-bind to the shared branch-context.sh'
 
 # SessionStart must carry large durable records through stdin, not a single argv

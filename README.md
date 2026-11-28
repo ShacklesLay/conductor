@@ -5,18 +5,18 @@
 ![Clean master](https://img.shields.io/badge/master-clean-2ea44f)
 ![Dirty sidecar](https://img.shields.io/badge/dirty_sidecar-welcome-f9c74f)
 ![Interactive branches](https://img.shields.io/badge/branches-interactive-3b82f6)
-![tmux panes](https://img.shields.io/badge/branches-tmux_panes-06b6d4)
+![Orca tabs + tmux](https://img.shields.io/badge/runtime-Orca_%2B_tmux-06b6d4)
 ![Single source](https://img.shields.io/badge/commands-single_source-f97316)
 ![Explicit merge gate](https://img.shields.io/badge/merge-explicit_only-ef4444)
-![Claude Code + Codex](https://img.shields.io/badge/engines-Claude_Code_%2B_Codex-8b5cf6)
+![Antigravity + Codex + Claude](https://img.shields.io/badge/engines-Antigravity_%2B_Codex_%2B_Claude-8b5cf6)
 
 > **This is a fork.** Conductor started as [Jinghao67/conductor](https://github.com/Jinghao67/conductor)
 > — a tool-agnostic *protocol* for keeping long AI projects sane. This repository
 > ([ShacklesLay/conductor](https://github.com/ShacklesLay/conductor)) has since diverged
-> substantially: it is now a **multi-engine, single-source, tmux-native** orchestration
-> system that runs live inside real Claude Code and Codex sessions. If you read the upstream
-> README expecting a Trellis integration and a `conductor.yaml` registry, note that this fork
-> **replaced both**. See [What this fork changed](#what-this-fork-changed).
+> substantially: it is now a **multi-engine, single-source, Orca-first (with tmux fallback)**
+> orchestration system supporting **Antigravity CLI (`agy`, default)**, **Codex**, and Claude Code.
+> If you read the upstream README expecting a Trellis integration and a `conductor.yaml` registry,
+> note that this fork **replaced both**. See [What this fork changed](#what-this-fork-changed).
 
 Conductor is a **context-hygiene and interactive-branch-orchestration** layer for long-running
 AI work. It keeps one **master session** clean — holding only goals, constraints, the branch
@@ -49,9 +49,9 @@ engine story are different:
 | --- | --- | --- |
 | **Persistence / registry** | `conductor.yaml` + optional Trellis `task.json.meta.conductor` | A single machine-readable `.conductor/registry.json`, rendered to a human `branch-map.md` by [`registry.py`](claude-code/scripts/registry.py). No `conductor.yaml`, no Trellis coupling. |
 | **Trellis** | First-class integration (parent/child tasks, `implement.jsonl`/`check.jsonl`) | **Dropped.** Trellis is treated as an external task-runner; the master `PreToolUse` guard actively refuses to run `trellis`/`task.py` in the master session and routes the work to a branch. |
-| **Branches** | Conceptual "user-enterable sessions" | Real **tmux panes** spawned beside the master (`cd-tmux.sh`), each seeded with its brief by a `SessionStart` hook. |
-| **Engines** | Claude Code adapter *or* Codex skill, driven separately | **One master, mixed engines.** A single master orchestrates Claude Code *and* Codex branch panes over tmux; the registry carries an `engine` field; both engines share one branch-context source of truth. See [`codex/README.md`](codex/README.md). |
-| **Commands** | Two hand-maintained command sets that can drift | **Single source.** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) generates *both* the Claude slash-commands and the Codex skills. Generated files carry an `AUTO-GENERATED … DO NOT EDIT` header. See [`commands-src/README.md`](commands-src/README.md). |
+| **Branches** | Conceptual "user-enterable sessions" | Real **Orca terminal tabs** in the current workspace by default (`--here`, via [`cd-orca.py`](claude-code/scripts/cd-orca.py); `--workspace <name>` groups by topic, `--worktree` opts into file isolation with `.conductor/` linked). Inter-branch messaging uses `orca orchestration send` mailbox (no PTY injection); live `cd-status --all` and persistent `.conductor/federation.yaml` support 10–20+ parallel branches across sub-conductors. Offline tmux fallback notes live in [`docs/legacy-tmux.md`](docs/legacy-tmux.md). |
+| **Engines** | Claude Code adapter *or* Codex skill, driven separately | **One master, mixed engines.** A single master orchestrates **Antigravity CLI (`agy`, default)** and **Codex (`codex`)** (plus Claude Code); the registry carries an `engine` field; all engines share one branch-context source of truth. See [`antigravity/README.md`](antigravity/README.md) & [`codex/README.md`](codex/README.md). |
+| **Commands** | Two hand-maintained command sets that can drift | **Single source.** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) generates Claude slash-commands, Codex skills, and Antigravity skills (`antigravity/skills/`). Generated files carry an `AUTO-GENERATED … DO NOT EDIT` header. See [`commands-src/README.md`](commands-src/README.md). |
 | **Enforcement** | Protocol rules in prose | Live hooks plus an engine-neutral lifecycle core: `SessionStart` injects/rebinds verified branch context; `PostToolUse` reconciles completion reports; `registry.py` atomically begins/aborts/finalizes merges; `PreToolUse` protects master records and immutable archives. |
 | **Docs governance** | A README + a review checklist | A "graduation" docs system (`docs/`): one source-of-truth tree with categories, dated snapshots, and a `docs_tool.py` linter. See [`docs/README.md`](docs/README.md). |
 
@@ -64,7 +64,8 @@ was rebuilt.
 | Piece | What it holds | Why |
 | --- | --- | --- |
 | **Clean master** (`[CD-MAIN][master]`) | Goals, constraints, branch registry, confirmed decisions, risks, approved summaries. | You can always return to the project overview without digging through execution noise. Broad/external reads here are firewalled — delegate them to a branch or a research subagent. |
-| **Interactive branch** (`[CD-001][W1][role]`) | One bounded task, in its own tmux pane, seeded with a brief. | You can enter, question, and steer each branch — it is not an invisible background worker. |
+| **Secretary** (`[CD-S01][secretary]`) | Cross-branch & federated patrol (`cd-status --all`), `[DECISION_NEEDED]` decision queue, approved directive relay. | Supervises 10–20+ parallel branches without cluttering the master. Exempt from read-firewall; hard write-locked off business code & master records by PreToolUse hooks. |
+| **Interactive branch** (`[CD-001][W1][role]`) | One bounded task, in its own Orca tab (same workspace by default), seeded with a brief. | You can enter, question, and steer each branch — parallelism is governed by write-ownership & resource conflict domains, not an arbitrary cap. |
 | **Dirty explainer** (`[CD-E01][sidecar]`) | Long explanations, background learning, "I don't fully get this yet" questions. | Learn freely without contaminating the master. It may read across sessions on demand, but is non-authoritative and never merges by default. |
 | **Dispatch** (`[CD-DISPATCH][routing]`, optional) | "Should we open a session? parallel or serial? which wave next?" | Keeps session-planning meta-debate out of the master. |
 | **Wave plan** | Which branches can run now vs. must wait on a prerequisite. | Work starts in the right order instead of pretending every branch is parallel. |
@@ -87,7 +88,15 @@ was rebuilt.
 │   ├── scripts/                     #   the ONE canonical script home (registry.py, cd-tmux.sh,
 │   │                                #   session-start.sh, branch-context.sh, *-nudge.sh, guards)
 │   └── skills/conductor-cc/         #   the conductor-cc protocol skill + reference templates
-├── codex/                           # Codex engine adapter (run codex-driven branch panes)
+├── antigravity/                     # Antigravity CLI (agy) adapter (default engine + Orca tabs)
+│   ├── README.md                    #   hooks + skills setup
+│   ├── lib-agy.sh                   #   non-blocking camelCase JSON stdin parser + role resolver
+│   ├── session-start.sh             #   agy SessionStart hook (injectSteps)
+│   ├── pretooluse-guard.sh          #   agy PreToolUse firewall (ask on pass, deny on block)
+│   ├── posttooluse-sync.sh          #   agy PostToolUse sync + report_ready transition
+│   ├── stop-wip-nudge.sh            #   agy Stop hook → wip checkpoint nudge
+│   └── skills/                      #   Antigravity skills: conductor + cd-* (AUTO-GENERATED)
+├── codex/                           # Codex engine adapter (secondary engine)
 │   ├── README.md                    #   install + measured gotchas + merge lifecycle
 │   ├── session-start.sh             #   codex SessionStart hook → injects branch context
 │   ├── stop-wip-nudge.sh            #   codex Stop hook → wip checkpoint nudge
@@ -95,7 +104,10 @@ was rebuilt.
 │   └── posttooluse-sync.sh          #   completion report → report_ready
 ├── skills/                          # Codex skills: conductor (protocol) + cd-* (AUTO-GENERATED)
 │   └── cd-*/ , conductor/
-├── scripts/install.sh               # installs the codex skills into $CODEX_HOME/skills
+├── scripts/
+│   ├── install.sh                   # installs the codex skills into $CODEX_HOME/skills
+│   ├── install-codex-hooks.sh       # idempotently appends Conductor hooks into $CODEX_HOME/hooks.json
+│   └── install-agy.sh               # installs agy skills + merges conductor into ~/.gemini/config/hooks.json
 └── docs/                            # graduation docs system (design, install, checklist, tooling)
     ├── DESIGN.zh.md                 #   architecture + the real .conductor/ model
     ├── AI_INSTALL.zh.md             #   hand-the-install-to-an-AI guide

@@ -1,48 +1,45 @@
-# Engine-neutral metadata for the `cd-enter` command (master-only). Preamble blocks
-# were extracted verbatim from the original claude command to preserve behavior.
+# Engine-neutral metadata for the `cd-enter` command (master-only).
 name: cd-enter
-description: Start (or jump to) a branch in its own session — auto-opens a tmux pane beside the master when available. Optional args pick the engine (claude|codex), a codex backend (chatgpt|api), and an account alias picking another home (CLAUDE_CONFIG_DIR for claude, CODEX_HOME for codex).
+description: Start (or focus) a branch in its own session — in Orca, opens a new tab in the current workspace by default (--here); pass --workspace NAME to group by topic/sub-project, or --worktree only when file isolation is needed. Optional args pick engine (agy|codex|claude, default agy), codex backend (chatgpt|api), and account alias.
 allowed_tools:
 - Read
 - Bash
-argument_hint: '<branch-id> [engine: claude|codex] [codex backend: chatgpt|api] [account: alias like A/B | home dir path — resolves against CLAUDE_CONFIG_DIR or CODEX_HOME per engine]'
+argument_hint: '<branch-id|secretary|explainer> [agy|codex|claude] [--here | --workspace <name> | --worktree] [chatgpt|api] [account]'
 codex_implicit: false
 interface:
   display_name: Enter Branch
-  short_description: Spawn or focus a branch pane.
-  default_prompt: Use $cd-enter <branch-id> [claude|codex] [chatgpt|api] to start or jump to a branch in its own tmux pane beside the master.
+  short_description: Open or focus a branch tab in Orca.
+  default_prompt: Use /cd-enter <branch-id> [agy|codex|claude] [--workspace <name>|--worktree] to open or focus a branch tab in the current Orca workspace.
 substitutions:
   '@@PLUGIN_ROOT@@':
     claude: ${CLAUDE_PLUGIN_ROOT}
     codex: ${CODEX_HOME:-$HOME/.codex}/skills/cd-enter
-claude_preamble: 'Brief for the branch (its master-provided contract; the branch also restores its own wip + ledger):
-
-  !`A=''$ARGUMENTS''; B="${A%% *}"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /conductor-cc:cd-branch first."`
-
-
-  Environment (decides automatic vs manual start; resolves + validates the optional account):
-
-  !`S="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" resolve-spawn ''$ARGUMENTS'')"; B="${S%%|*}"; R="${S#*|}"; ENG="${R%%|*}"; R="${R#*|}"; ACCT="${R%%|*}"; PROFILE="${R#*|}"; echo "project-root: $PWD"; echo "branch: $B"; echo "engine: $ENG"; if [ "$ENG" = "codex" ]; then echo "codex-profile: ${PROFILE:-chatgpt}"; if command -v codex >/dev/null 2>&1; then echo "codex: $(codex --version 2>/dev/null) ✓"; else echo "codex: ⚠ NOT on PATH — cannot spawn a codex pane here"; fi; CH="${ACCT:-${CODEX_HOME:-}}"; if [ -n "$ACCT" ]; then if [ -d "$ACCT" ]; then echo "codex-account: $ACCT ✓ (overrides the masters own CODEX_HOME)"; else echo "codex-account: ⚠ $ACCT does not exist — create that codex home first, or re-run without the account arg"; fi; fi; echo "codex-home: ${CH:-（unset — pane would fall back to ~/.codex; see Notes on the dual-home trap）}"; H="${CH:-$HOME/.codex}/hooks.json"; if [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H"; then echo "codex-hooks: SessionStart + PostToolUse present in $H ✓"; elif [ -f "$H" ] && grep -qs SessionStart "$H"; then echo "codex-hooks: ⚠ SessionStart present but PostToolUse missing in $H — cd-complete reports would remain active. Reinstall hooks from codex/README.md."; else echo "codex-hooks: ⚠ no SessionStart hook in $H — the pane would start with NO automatic branch context. Install hooks first (one-time): see codex/README.md in the conductor repo."; fi; true; else if [ -n "$ACCT" ]; then if [ -d "$ACCT" ] && grep -qs ''"conductor-cc@conductor-local"[[:space:]]*:[[:space:]]*true'' "$ACCT/settings.json"; then echo "account: $ACCT — conductor-cc enabled ✓ (pane gets SessionStart auto-bind + read-firewall)"; else echo "account: $ACCT — ⚠ conductor-cc NOT confirmed enabled here (dir missing, or plugin not enabled in its settings.json). The pane would spawn WITHOUT auto-bind/read-firewall. Fix the precondition first (see Notes: symlink this dir''s plugins+hooks to a shared dir that has conductor-cc, or enable it here), or re-run without the account arg."; fi; else echo "account: (master''s own CLAUDE_CONFIG_DIR)"; fi; fi; if [ -n "$TMUX" ]; then P="$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ -n "$P" ]; then echo "tmux: pane ${P%%|*} is already tagged ''$B'' — focus it, don''t respawn (its engine and account are fixed at spawn; re-entering does not switch them)"; else echo "tmux: available, no pane for ''$B'' yet — spawn it"; fi; else echo "tmux: NOT available — give the user the manual steps"; fi`
-
-  '
-codex_preamble: '**Step 0 — load the brief + probe the spawn environment.** (`$CODEX_HOME/skills/cd-enter/scripts` is a symlink to the shared scripts.) Run and read the output; an account alias resolves against the engines own home — CLAUDE_CONFIG_DIR for claude, CODEX_HOME for codex:
-
+    agy: ${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-enter
+claude_preamble: |
+  Brief + runtime probe:
+  !`A="$ARGUMENTS"; R="@@PLUGIN_ROOT@@"; S="$(bash "$R/scripts/cd-tmux.sh" resolve-spawn "$A")"; B="${S%%|*}"; rest="${S#*|}"; ENG="${rest%%|*}"; rest="${rest#*|}"; ACCT="${rest%%|*}"; PROFILE="${rest#*|}"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /cd-branch first."; echo "project-root: $PWD  branch: $B  engine: $ENG${PROFILE:+  profile: $PROFILE}${ACCT:+  account: $ACCT}"; E="$(bash "$R/scripts/cd-tmux.sh" probe-env 2>/dev/null || echo none)"; P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; if [ "$E" != "none" ]; then [ -n "$P" ] && echo "runtime ($E): tab ${P%%|*} (${P##*|}) already live for $B — focus it" || echo "runtime ($E): ready, no live tab for $B — spawn it"; else echo "runtime: none — give manual steps"; fi`
+codex_preamble: |
+  **Step 0 — load brief & probe Orca runtime.** Run and read:
 
   ```bash
-
-  A=''$ARGUMENTS''; B="${A%% *}"
-
-  echo "--- brief ($B) ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /conductor-cc:cd-branch first."
-
-  echo "project-root: $PWD"
-
-  H="${CODEX_HOME:-$HOME/.codex}/hooks.json"
-
-  if [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H"; then echo "codex-hooks: SessionStart + PostToolUse present in $H ✓"; elif [ -f "$H" ] && grep -qs SessionStart "$H"; then echo "codex-hooks: ⚠ SessionStart present but PostToolUse missing in $H — cd-complete reports would remain active. Reinstall hooks from codex/README.md."; else echo "codex-hooks: ⚠ required hooks missing in $H — install them from codex/README.md before spawning a codex branch."; fi
-
-  if [ -n "$TMUX" ]; then P="$(bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-enter/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "tmux: pane ${P%%|*} already tagged ''$B'' — focus it, don''t respawn" || echo "tmux: available, no pane for ''$B'' yet — spawn it"; else echo "tmux: NOT available — give the user the manual steps"; fi
-
+  A="$ARGUMENTS"; R="@@PLUGIN_ROOT@@"
+  S="$(bash "$R/scripts/cd-tmux.sh" resolve-spawn "$A")"; B="${S%%|*}"; rest="${S#*|}"; ENG="${rest%%|*}"; rest="${rest#*|}"; ACCT="${rest%%|*}"; PROFILE="${rest#*|}"
+  echo "--- brief ($B) ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /cd-branch first."
+  echo "project-root: $PWD  branch: $B  engine: $ENG${PROFILE:+  profile: $PROFILE}${ACCT:+  account: $ACCT}"
+  H="${ACCT:-${CODEX_HOME:-$HOME/.codex}}/hooks.json"
+  if [ "$ENG" = "codex" ]; then if [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H"; then echo "codex-hooks: SessionStart + PostToolUse present in $H ✓"; else echo "codex-hooks: ⚠ missing hooks in $H — run bash scripts/install-codex-hooks.sh"; fi; fi
+  E="$(bash "$R/scripts/cd-tmux.sh" probe-env 2>/dev/null || echo none)"
+  if [ "$E" != "none" ]; then P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "runtime ($E): tab ${P%%|*} (${P##*|}) already live for $B — focus it" || echo "runtime ($E): ready, no live tab for $B — spawn it"; else echo "runtime: none — give manual steps"; fi
   ```
+agy_preamble: |
+  **Step 0 — load brief & probe Orca runtime.** Run and read:
 
-
-  When you reach the spawn step below, pick the branch (`send-keys`) line for your target engine (the body already has both a `claude` and a `codex` spawn line).'
+  ```bash
+  A="$ARGUMENTS"; R="@@PLUGIN_ROOT@@"
+  S="$(bash "$R/scripts/cd-tmux.sh" resolve-spawn "$A")"; B="${S%%|*}"; rest="${S#*|}"; ENG="${rest%%|*}"; rest="${rest#*|}"; ACCT="${rest%%|*}"; PROFILE="${rest#*|}"
+  echo "--- brief ($B) ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null || echo "No brief for $B — run /cd-branch first."
+  echo "project-root: $PWD  branch: $B  engine: $ENG${PROFILE:+  profile: $PROFILE}${ACCT:+  account: $ACCT}"
+  if [ "$ENG" = "codex" ]; then H="${ACCT:-${CODEX_HOME:-$HOME/.codex}}/hooks.json"; [ -f "$H" ] && grep -qs SessionStart "$H" && grep -qs PostToolUse "$H" && echo "codex-hooks: SessionStart + PostToolUse present in $H ✓" || echo "codex-hooks: ⚠ missing hooks in $H"; else H="${ACCT:-${AGY_CONFIG_DIR:-$HOME/.gemini/config}}/hooks.json"; [ -f "$H" ] && jq -e '.conductor.SessionStart and .conductor.PostToolUse' "$H" >/dev/null 2>&1 && echo "agy-hooks: conductor hooks present in $H ✓" || echo "agy-hooks: ⚠ missing hooks in $H"; fi
+  E="$(bash "$R/scripts/cd-tmux.sh" probe-env 2>/dev/null || echo none)"
+  if [ "$E" != "none" ]; then P="$(bash "$R/scripts/cd-tmux.sh" find-pane "$B" 2>/dev/null)"; [ -n "$P" ] && echo "runtime ($E): tab ${P%%|*} (${P##*|}) already live for $B — focus it" || echo "runtime ($E): ready, no live tab for $B — spawn it"; else echo "runtime: none — give manual steps"; fi
+  ```

@@ -15,6 +15,7 @@ substitutions:
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-complete"
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-complete"
 
 # --- claude-only frontmatter ---
 allowed_tools: ["Bash", "Read", "Write"]
@@ -43,4 +44,19 @@ codex_preamble: |
   ```bash
   B="${CD_BRANCH:-}"
   if [ -z "$B" ]; then echo "CD_BRANCH unset — use the branch id from your session context (the brief header 'You are Conductor branch CD-NNN')."; else echo "branch=$B"; echo "--- brief ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null; fi
+  ```
+
+agy_preamble: |
+  **Step 0 — resolve your branch id and brief.** Resolve from `CD_BRANCH` or this session's
+  binding in `.conductor/bindings/`. Run this and read the output before writing (substitute
+  the printed `branch=<id>` for `<branch-id>` everywhere below):
+
+  ```bash
+  R="@@PLUGIN_ROOT@@"
+  B="${CD_BRANCH:-}"
+  if [ -z "$B" ]; then
+    SID="$(bash "$R/scripts/cd-tmux.sh" session-id 2>/dev/null || true)"
+    [ -n "$SID" ] && B="$(jq -r '.branch_id // empty' ".conductor/bindings/$SID.json" 2>/dev/null || true)"
+  fi
+  if [ -z "$B" ]; then echo "Branch binding not found — run /cd-bind <id> or use the branch id from your session context."; else echo "branch=$B"; echo "--- brief ---"; cat ".conductor/branches/$B/brief.md" 2>/dev/null; fi
   ```

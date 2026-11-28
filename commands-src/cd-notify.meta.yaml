@@ -1,56 +1,41 @@
-# Engine-neutral metadata for the `cd-notify` command.
-# Consumed by ../sync-commands.sh to emit BOTH the claude slash-command
-# (claude-code/commands/cd-notify.md) and the codex skill (skills/cd-notify/).
-# Edit command INSTRUCTIONS in cd-notify.body.md; edit metadata / per-engine
-# preamble / path substitution here; then re-run sync-commands.sh.
-
+# Engine-neutral metadata for the unified `cd-notify` command.
 name: cd-notify
-# NOTE: description must not contain '<' or '>' (codex quick_validate rejects them).
-description: "One-way heads-up to a LIVE branch/master session (no reply, no queue; pointer preferred, long pointer-less dumps rejected). Any session may send."
+description: "One-way Orca mailbox message to one, many, or --all-active live branches/roles (including cross-conductor project/CD-NNN targets and [DECISION_NEEDED] escalations). Enforces the size/pointer gate and logs to .conductor/notify-log.jsonl."
 
-# --- claude-only frontmatter ---
 allowed_tools: ["Bash", "Read"]
-argument_hint: '<CD-NNN>[,CD-MMM…] "<pointer msg>"  |  --to CD-B,CD-C "<msg>"  [--ref <hash>|--path <p>]'
+argument_hint: '<target[,target2]|--all-active> "<msg>" [--ref <commit>] [--path <p>] [--decision] [--body-file <file>]'
 
-# --- codex agents/openai.yaml interface ---
 interface:
   display_name: "Cross-branch Notify"
-  short_description: "Live one-way pointer heads-up."
-  default_prompt: "Use $cd-notify to send a running peer branch a one-way, pointer-only heads-up (a real commit or on-disk path), never raw payload."
+  short_description: "Orca mailbox notify & broadcast."
+  default_prompt: "Use $cd-notify <CD-NNN|proj/CD-NNN|secretary|--all-active> \"<msg>\" to send an Orca-native mailbox heads-up (pointer preferred; long pointer-less dumps rejected)."
 
-# --- per-engine token substitution ---
-# @@PLUGIN_ROOT@@ = WHERE the plugin (and its scripts/) lives. claude resolves it
-# from ${CLAUDE_PLUGIN_ROOT} (runtime env); codex has no plugin-root env, so it
-# reaches the SAME claude-code/scripts/cd-tmux.sh through a $CODEX_HOME skill-local
-# `scripts` symlink the installer points at claude-code/scripts. The LOGIC
-# (notify-check / find-pane / notify-log) stays single-source; only the resolved
-# path differs. Zero script duplication, so no drift. (This is the ONE token
-# convention shared by every command that shells out to cd-tmux.sh.)
 substitutions:
   "@@PLUGIN_ROOT@@":
     claude: "${CLAUDE_PLUGIN_ROOT}"
     codex: "${CODEX_HOME:-$HOME/.codex}/skills/cd-notify"
+    agy: "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-notify"
 
-# --- per-engine preamble ---
-# Gather self id + candidate targets + tmux panes + repo root before sending.
-# Same shell logic; claude auto-runs it as a `!` load-time block, codex runs it as
-# an explicit Step (no `!` auto-preamble in a skill).
 claude_preamble: |
-  Self id + candidate targets + repo root (for pointer resolution):
-  !`S=$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" self-id); echo "self: ${S%%|*}"; echo "self-label (put THIS on the wire): ${S#*|}"; echo "--- active branches (registry) ---"; jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"; echo "--- tmux panes (session-wide) ---"; if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  conductor=#{@cd_conductor}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — notify unavailable (target must be a live pane)"; fi; echo "--- repo root ---"; git rev-parse --show-toplevel 2>/dev/null || echo "(not a git repo)"`
+  Sender + live targets:
+  !`R="@@PLUGIN_ROOT@@"; S=$(bash "$R/scripts/cd-tmux.sh" self-id); echo "self: ${S%%|*} (${S#*|})"; bash "$R/scripts/cd-tmux.sh" list-panes --all 2>/dev/null || true`
 
 codex_preamble: |
-  **Step A — gather self id + candidate targets + repo root** (codex has no `!`
-  auto-preamble; run this yourself and read the output before sending):
+  **Step 0 — check sender identity and live Orca targets.** Run:
 
   ```bash
-  S=$(bash "@@PLUGIN_ROOT@@/scripts/cd-tmux.sh" self-id)
-  echo "self: ${S%%|*}"
-  echo "self-label (put THIS on the wire): ${S#*|}"
-  echo "--- active branches (registry) ---"
-  jq -r '.branches | to_entries[] | select(.value.status=="active") | "\(.key)  \(.value.title // "")"' .conductor/registry.json 2>/dev/null || echo "(no registry — run /conductor-cc:cd-init)"
-  echo "--- tmux panes (session-wide) ---"
-  if [ -n "$TMUX" ]; then tmux list-panes -s -F '#{pane_id}  branch=#{@cd_branch}  conductor=#{@cd_conductor}  title=#{pane_title}  (#{pane_current_command})'; else echo "NOT in tmux — notify unavailable (target must be a live pane)"; fi
-  echo "--- repo root ---"
-  git rev-parse --show-toplevel 2>/dev/null || echo "(not a git repo)"
+  R="@@PLUGIN_ROOT@@"
+  S=$(bash "$R/scripts/cd-tmux.sh" self-id)
+  echo "self: ${S%%|*} (${S#*|})"
+  bash "$R/scripts/cd-tmux.sh" list-panes --all 2>/dev/null || true
+  ```
+
+agy_preamble: |
+  **Step 0 — check sender identity and live Orca targets.** Run:
+
+  ```bash
+  R="@@PLUGIN_ROOT@@"
+  S=$(bash "$R/scripts/cd-tmux.sh" self-id)
+  echo "self: ${S%%|*} (${S#*|})"
+  bash "$R/scripts/cd-tmux.sh" list-panes --all 2>/dev/null || true
   ```

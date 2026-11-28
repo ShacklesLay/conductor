@@ -2,9 +2,10 @@
 # sync-commands.sh — single-source command generator for conductor.
 #
 # ONE canonical body per command lives in commands-src/. This generator emits,
-# for every command, BOTH engine artifacts from that single source:
+# for every command, ALL engine artifacts from that single source:
 #   • claude slash-command  -> claude-code/commands/<name>.md
 #   • codex skill           -> skills/<name>/SKILL.md  (+ agents/openai.yaml)
+#   • antigravity skill     -> antigravity/skills/<name>/SKILL.md (when antigravity/ exists)
 #
 # WHY A GENERATOR (not a runtime shim like the hooks): a hook injects text at
 # runtime, so one shared script + a thin per-engine envelope suffices. Commands
@@ -44,6 +45,8 @@ MODE = os.environ["MODE"]
 SRC = REPO / "commands-src"
 CLAUDE_CMD = REPO / "claude-code" / "commands"
 CODEX_SKILLS = REPO / "skills"
+HAS_AGY = (REPO / "antigravity").is_dir()
+AGY_SKILLS = REPO / "antigravity" / "skills"
 
 HDR = ("<!-- AUTO-GENERATED from commands-src/{name}.{{body.md,meta.yaml}} by "
        "sync-commands.sh — DO NOT EDIT. Change the source and re-run. -->")
@@ -116,6 +119,22 @@ def render_codex_skill(name, meta, body):
     return "\n".join(parts)
 
 
+def render_agy_skill(name, meta, body):
+    body = apply_subst(meta, body, "agy")
+    fm = ["---", f"name: {name}", f"description: {dq(meta['description'])}", "---"]
+    parts = ["\n".join(fm), "", HDR.format(name=name), ""]
+    raw_pre = meta.get("agy_preamble")
+    if raw_pre is None:
+        raw_pre = meta.get("codex_preamble") or ""
+        raw_pre = raw_pre.replace("${CODEX_HOME:-$HOME/.codex}", "${AGY_CONFIG_DIR:-$HOME/.gemini/config}")
+        raw_pre = raw_pre.replace("$CODEX_HOME", "${AGY_CONFIG_DIR:-$HOME/.gemini/config}")
+    pre = apply_subst(meta, raw_pre, "agy").rstrip("\n")
+    if pre:
+        parts += [pre, ""]
+    parts.append(body.rstrip("\n") + "\n")
+    return "\n".join(parts)
+
+
 def render_openai_yaml(meta):
     iface = meta.get("interface")
     if not iface:
@@ -137,10 +156,13 @@ def targets():
         name = meta_path.name[: -len(".meta.yaml")]
         meta = yaml.safe_load(meta_path.read_text()) or {}
         body = (SRC / f"{name}.body.md").read_text()
-        for path, content in (
+        pairs = [
             (CLAUDE_CMD / f"{name}.md", render_claude(name, meta, body)),
             (CODEX_SKILLS / name / "SKILL.md", render_codex_skill(name, meta, body)),
-        ):
+        ]
+        if HAS_AGY:
+            pairs.append((AGY_SKILLS / name / "SKILL.md", render_agy_skill(name, meta, body)))
+        for path, content in pairs:
             assert_no_residual_tokens(path, content)
             yield path, content
         oy = render_openai_yaml(meta)

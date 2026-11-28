@@ -5,17 +5,17 @@
 ![干净主干](https://img.shields.io/badge/master-clean-2ea44f)
 ![脏解释分支](https://img.shields.io/badge/dirty_sidecar-welcome-f9c74f)
 ![可交互分支](https://img.shields.io/badge/branches-interactive-3b82f6)
-![tmux panes](https://img.shields.io/badge/branches-tmux_panes-06b6d4)
+![Orca tabs + tmux](https://img.shields.io/badge/runtime-Orca_%2B_tmux-06b6d4)
 ![单一源](https://img.shields.io/badge/commands-single_source-f97316)
 ![显式合并](https://img.shields.io/badge/merge-explicit_only-ef4444)
-![Claude Code + Codex](https://img.shields.io/badge/engines-Claude_Code_%2B_Codex-8b5cf6)
+![Antigravity + Codex + Claude](https://img.shields.io/badge/engines-Antigravity_%2B_Codex_%2B_Claude-8b5cf6)
 
 > **这是一个 fork。** Conductor 最初是 [Jinghao67/conductor](https://github.com/Jinghao67/conductor)
 > —— 一个工具无关的、让长周期 AI 项目保持理智的*协议*。本仓库
 > ([ShacklesLay/conductor](https://github.com/ShacklesLay/conductor)) 已在其上大幅分化:如今它是一个
-> **多引擎、单一源、tmux 原生**的编排系统,直接跑在真实的 Claude Code 和 Codex 会话里。如果你带着上游
-> README 的印象(以为有 Trellis 集成和 `conductor.yaml` registry),请注意本 fork **把这两者都替换掉了**。
-> 见 [本 fork 改了什么](#本-fork-改了什么)。
+> **多引擎、单一源、Orca 优先（兼容 tmux 回退）**的编排系统,主支持 **Antigravity CLI（`agy`，默认）**、
+> **Codex（`codex`）** 及 Claude Code 会话。如果你带着上游 README 的印象（以为有 Trellis 集成和 `conductor.yaml`
+> registry），请注意本 fork **把这两者都替换掉了**。见 [本 fork 改了什么](#本-fork-改了什么)。
 
 Conductor 是一个用于长周期 AI 工作的**上下文卫生 + 交互式分支编排**层。它让一个 **master session** 保持
 干净 —— 只保留目标、约束、分支 registry、决策和已批准摘要 —— 而把混乱的活(探索、实现、调研、审阅、学习)
@@ -41,9 +41,9 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 | --- | --- | --- |
 | **持久层 / registry** | `conductor.yaml` + 可选 Trellis `task.json.meta.conductor` | 单一机器可读 `.conductor/registry.json`,由 [`registry.py`](claude-code/scripts/registry.py) 渲染成人类可读 `branch-map.md`。无 `conductor.yaml`、不绑 Trellis。 |
 | **Trellis** | 一等公民集成(父子任务、`implement.jsonl`/`check.jsonl`) | **弃用。** Trellis 被当成外部 task-runner;master 的 `PreToolUse` guard 主动拒绝在 master session 里跑 `trellis`/`task.py`,并把活路由到分支。 |
-| **分支** | 概念上的「用户可进入 session」 | 真实的 **tmux pane**,起在 master 旁边(`cd-tmux.sh`),每个由 `SessionStart` hook 注入其 brief。 |
-| **引擎** | Claude Code adapter *或* Codex skill,各自独立驱动 | **一个 master,混合引擎。** 单个 master 通过 tmux 同时编排 Claude Code *和* Codex 分支 pane;registry 带 `engine` 字段;两引擎共用一份 branch-context 源。见 [`codex/README.md`](codex/README.md)。 |
-| **命令** | 两套手维护、会漂移的命令 | **单一源。** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) 同时生成 Claude 斜杠命令和 Codex skill。生成物带 `AUTO-GENERATED … DO NOT EDIT` 头。见 [`commands-src/README.md`](commands-src/README.md)。 |
+| **分支** | 概念上的「用户可进入 session」 | 真实的 **Orca 终端标签页**（默认 `--here` 在当前工作区开新 tab，由 [`cd-orca.py`](claude-code/scripts/cd-orca.py) 驱动；`--workspace <name>` 按专题聚合，`--worktree` 按需代码隔离并软链 `.conductor/`）。跨分支通信统一走 `orca orchestration send` 原生信箱，支持持久化 `.conductor/federation.yaml` 与实时 `cd-status --all`。离线 tmux 兜底说明见 [`docs/legacy-tmux.md`](docs/legacy-tmux.md)。 |
+| **引擎** | Claude Code adapter *或* Codex skill,各自独立驱动 | **一个 master,混合引擎。** 单个 master 同时编排 **Antigravity CLI（`agy`，默认）** 与 **Codex（`codex`）**（及 Claude Code）；registry 带 `engine` 字段；所有引擎共用一份 branch-context 源。见 [`antigravity/README.md`](antigravity/README.md) 与 [`codex/README.md`](codex/README.md)。 |
+| **命令** | 两套手维护、会漂移的命令 | **单一源。** `commands-src/cd-<x>.{body.md,meta.yaml}` → [`sync-commands.sh`](sync-commands.sh) 同时生成 Claude 斜杠命令、Codex skill 与 Antigravity skill（`antigravity/skills/`）。生成物带 `AUTO-GENERATED … DO NOT EDIT` 头。见 [`commands-src/README.md`](commands-src/README.md)。 |
 | **强制** | 协议规则是文字 | live hook + 引擎无关生命周期核心:`SessionStart` 注入并校验分支身份;`PostToolUse` 对齐 completion report;`registry.py` 原子 begin/abort/finalize merge;`PreToolUse` 保护 master records 和不可变归档。 |
 | **文档治理** | 一份 README + 一份 review checklist | 「毕业制」文档体系(`docs/`):单一 source-of-truth 树 + category + 带日期快照 + `docs_tool.py` linter。见 [`docs/README.md`](docs/README.md)。 |
 
@@ -54,7 +54,8 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 | 部件 | 保存什么 | 为什么 |
 | --- | --- | --- |
 | **干净 master**(`[CD-MAIN][master]`) | 目标、约束、分支 registry、已确认决策、风险、已批准摘要。 | 随时能回到全局视图,不被执行噪声淹没。这里的宽泛/外部读取被防火墙拦住 —— 交给分支或 research 子 agent。 |
-| **交互式分支**(`[CD-001][W1][role]`) | 一个有界任务,在自己的 tmux pane 里,带 brief 启动。 | 你能进入、追问、纠偏每个分支 —— 它不是看不见的后台 worker。 |
+| **常驻秘书**(`[CD-S01][secretary]`) | 跨分支/联邦只读巡检（`cd-status --all`）、汇总 `[DECISION_NEEDED]` 待拍板队列、传达已批准批示。 | 支撑 10–20 条高并行分支而不污染 master；免读防火墙，PreToolUse hook 硬锁无业务代码与 master 记录写权。 |
+| **交互式分支**(`[CD-001][W1][role]`) | 一个有界任务,默认在当前 Orca 工作区新开 tab,带 brief 启动。 | 你能进入、追问、纠偏每个分支 —— 并行度按写权/资源冲突域决定，不再设固定条数上限。 |
 | **脏解释**(`[CD-E01][sidecar]`) | 长篇解释、背景补课、「我这里没懂」的问题。 | 放心学习,不污染 master。它可按需跨 session 读取,但不具决策效力、默认不合并。 |
 | **调度**(`[CD-DISPATCH][routing]`,可选) | 「要不要开 session?并行还是串行?下一波做什么?」 | 把 session-planning 元讨论挡在 master 之外。 |
 | **Wave plan** | 哪些分支现在能跑 vs 必须等前置。 | 任务按正确顺序推进,不假装所有分支都能并行。 |
@@ -77,7 +78,15 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 │   ├── scripts/                     #   唯一的脚本之家(registry.py、cd-tmux.sh、
 │   │                                #   session-start.sh、branch-context.sh、*-nudge.sh、guards)
 │   └── skills/conductor-cc/         #   conductor-cc 协议 skill + 参考模板
-├── codex/                           # Codex 引擎 adapter(跑 codex 驱动的分支 pane)
+├── antigravity/                     # Antigravity CLI (agy) 引擎 adapter（默认引擎 + Orca tabs）
+│   ├── README.md                    #   安装 + hooks 说明
+│   ├── lib-agy.sh                   #   非阻塞 camelCase JSON stdin 解析 + 角色判定
+│   ├── session-start.sh             #   agy SessionStart hook (injectSteps)
+│   ├── pretooluse-guard.sh          #   agy PreToolUse 防火墙（放行 ask / 拦截 deny）
+│   ├── posttooluse-sync.sh          #   agy PostToolUse 状态同步 + report_ready
+│   ├── stop-wip-nudge.sh            #   agy Stop hook → wip checkpoint 提醒
+│   └── skills/                      #   Antigravity skills: conductor + cd-*（自动生成）
+├── codex/                           # Codex 引擎 adapter（次要引擎）
 │   ├── README.md                    #   安装 + 实测坑 + merge 生命周期
 │   ├── session-start.sh             #   codex SessionStart hook → 注入分支 context
 │   ├── stop-wip-nudge.sh            #   codex Stop hook → wip checkpoint 提醒
@@ -85,7 +94,10 @@ Conductor 给这些各自预留了位置,并用 harness hook **强制**边界(�
 │   └── posttooluse-sync.sh          #   completion report → report_ready
 ├── skills/                          # Codex skills:conductor(协议)+ cd-*(自动生成)
 │   └── cd-*/ , conductor/
-├── scripts/install.sh               # 把 codex skill 装进 $CODEX_HOME/skills
+├── scripts/
+│   ├── install.sh                   # 把 codex skill 装进 $CODEX_HOME/skills
+│   ├── install-codex-hooks.sh       # 幂等追加 Conductor hooks 到 $CODEX_HOME/hooks.json
+│   └── install-agy.sh               # 安装 agy skills 并无损合并 conductor 到 ~/.gemini/config/hooks.json
 └── docs/                            # 毕业制文档体系(设计、安装、清单、工具)
     ├── DESIGN.zh.md                 #   架构 + 真实 .conductor/ 模型
     ├── AI_INSTALL.zh.md             #   把安装交给 AI 的指南

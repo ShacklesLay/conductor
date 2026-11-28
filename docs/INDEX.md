@@ -5,13 +5,14 @@
 > status 列取各文件 banner 原文；category=UNKNOWN = 未解析出 banner（待 lint / reap 处置）。
 > 不含 infra 文件（README.md / INDEX.md / docs_tool.py）。
 
-## REFERENCE（3）
+## REFERENCE（4）
 
 | 文件 | 日期 | category | status | origin | 标题 |
 | --- | --- | --- | --- | --- | --- |
 | [AI_INSTALL.zh.md](AI_INSTALL.zh.md) | — | REFERENCE | active SoT | Conductor | 安装指南 |
 | [DESIGN.zh.md](DESIGN.zh.md) | — | REFERENCE | active SoT | Conductor | Conductor 设计说明 |
 | [REVIEW_CHECKLIST.zh.md](REVIEW_CHECKLIST.zh.md) | — | REFERENCE | active SoT | Conductor | 审核清单 |
+| [legacy-tmux.md](legacy-tmux.md) | — | REFERENCE | keep | Conductor | Legacy tmux Runtime Notes (Archived Fallback) |
 
 ## 工作区未毕业产物（兜底扫描，0）
 

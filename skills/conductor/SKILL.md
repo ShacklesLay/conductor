@@ -35,18 +35,17 @@ Use exactly these session types:
 | Type | Stable title pattern | Purpose | Default merge behavior |
 | --- | --- | --- | --- |
 | `master` | `[CD-MAIN][master] <project>` | Project control room: global goals, branch map, confirmed decisions, risks, approved summaries | Source of truth |
+| `secretary` | `[CD-S01][secretary] <project>` | Persistent multi-branch coordinator: cross-branch/federated read-only patrol, aggregates `[DECISION_NEEDED]` queues, relays approved user directives (hard write-locked off business code & master records) | No merge (coordination only) |
 | `dispatch` | `[CD-DISPATCH][routing] Branch planning` | Discuss whether to open sessions, whether work is parallel or serial, dependency waves, and session cards | Merge only final dispatch decisions |
 | `branch` | `[CD-001][W1][task] First confirmed branch` | User-interactive work session for one bounded task | Report generated after user-confirmed completion; merge only after explicit user approval |
 | `explainer` | `[CD-E01][sidecar][explainer] Dirty questions` | Dirty learning session for questions, tutorials, and cross-session explanation | No merge by default |
 
 Rules:
 
-- Session titles must start with the Conductor ID.
-- Session titles must include role and wave when relevant.
-- Session titles must be short enough to identify in a thread list.
-- Do not create multiple explainer sessions. Use one fixed explainer per project.
-- Do not create multiple dispatch sessions. Use one fixed dispatch session per project.
-- Prefer at most 2 active interactive branch sessions, plus the optional dispatch session and fixed explainer sidecar.
+- Session titles MUST start with the bracketed Conductor ID (`[CD-NNN]`, `[CD-MAIN]`, `[CD-S01]`, `[CD-E01]`) across Antigravity, Codex, and Claude so Orca live addressing is unambiguous across federated sub-conductors.
+- Session titles must include role and wave when relevant, and stay short enough to identify in a tab/thread list.
+- Do not create multiple explainer, secretary, or dispatch sessions per project. Use one fixed `CD-E01`, one fixed `CD-S01`, and one optional `CD-DISPATCH`.
+- Concurrency is governed by **write-ownership conflict domains** (overlapping file edits or mutually exclusive GPU/compute resources), NOT a fixed active branch count cap.
 
 ## Session Registry First
 
@@ -172,7 +171,7 @@ Use these stable states:
 | `rejected` | User chose not to merge | archive |
 | `archived` | Hidden from active view | reopen |
 
-Default active interactive branch limit: 2. The fixed explainer sidecar and optional dispatch session do not count as interactive branches. If creating a third active branch, suggest completing or archiving an existing branch first.
+Parallelism is governed by **write-ownership conflict domains** (file-ownership overlap and GPU/compute resource mutual exclusion) rather than a fixed branch count cap. Branches in disjoint write/resource domains may run concurrently at high parallelism (e.g. 10–20 active tabs), supervised via `cd-status --all` and the fixed `secretary` (`CD-S01`). When two active branches must edit overlapping files, isolate them with a git worktree (`cd-enter CD-NNN --worktree` or `--workspace <group>`).
 
 ## Creating Branches
 
@@ -254,6 +253,21 @@ Conductor state is plain files in the project's `.conductor/` directory (created
 - `bindings/<session-id>.json` — which session is which branch.
 
 Author `registry.json` content per the rules above (add branches, set states); the branch map re-renders automatically. Use `references/branch-map-template.md` only as a shape reference.
+
+## Secretary Role (`CD-S01`) & Decision Escalation
+
+For high-parallelism workflows (many concurrent branches or federated sub-conductors), spawn the fixed `secretary` (`CD-S01`, `[CD-S01][secretary] <project>`):
+
+- **Cross-branch read-only inspection:** exempt from read-firewall; may read `registry.json`, `federation.yaml`, `brief.md`, `wip.md`, `ledger.md`, `completion-report.md`, and on-disk deliverables across branches and sub-conductors.
+- **Hard locks (enforced by PreToolUse hooks):** NO write permission to business/project files, NO write permission to Conductor master records (only `.conductor/branches/CD-S01/`), and NO unilateral directional decisions — every decision must be approved by the user before relaying.
+- **`[DECISION_NEEDED]` escalation:** when a background branch hits a blocking decision or question requiring user sign-off, it proactively notifies `secretary` (falling back to `master`) via `cd-tmux.sh escalate` / `cd-notify` with a compact summary (`question + recommended option + impact`). The secretary aggregates these into a single batch decision queue for the user.
+
+## Runtime, Federation And Engines
+
+- **Runtime (Orca-native):** `cd-enter` opens a new terminal tab in the **current (master) Orca workspace by default** (`--here`). Pass `--workspace <name>` to group tabs into a topic/sub-project workspace, or `--worktree` / `--new-workspace` only when file isolation requires a dedicated git worktree (`.conductor/` symlinked back). Offline tmux fallback notes live in `docs/legacy-tmux.md`.
+- **Mailbox messaging:** `cd-notify` (unified with `cd-broadcast`, supporting single/multi-target and `--all-active`) delivers via **`orca orchestration send --type status --body-file <file> --json`** (asynchronous queue, zero PTY injection collisions), retaining the pointer/size gate and `.conductor/notify-log.jsonl` audit log.
+- **Persistent federation + live Orca addressing:** declare sub-conductors and related repos in persistent `.conductor/federation.yaml` (never volatile `~/` or `/root/`). Runtime addressing queries `orca worktree ps --json` live by `(owning .conductor, [CD-NNN])`, natively supporting `<project>/CD-NNN` (e.g. `well_timed/CD-019`, `releases/CD-001`) and live `cd-status --all` without requiring manual `wip.md` YAML status headers.
+- **Engines:** Antigravity CLI (`agy --dangerously-skip-permissions`) is the default engine; Codex (`codex --dangerously-bypass-hook-trust`) and Claude are also supported. All share `branch-context.sh` / `explainer-context.sh` / `secretary-context.sh` and enforce `[CD-NNN]` titles and role firewalls via hooks.
 
 Trellis and `task.py` are external task-runners and are NOT part of this model. Do not create Trellis child tasks, do not maintain a `conductor.yaml`, and do not write branch briefs, completion reports, or conversation summaries into `implement.jsonl` / `check.jsonl`.
 

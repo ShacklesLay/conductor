@@ -230,59 +230,52 @@ out_of run_deliver CD-LIVE; out="$OUT"; rc="$RC"
 [ "$rc" -eq 5 ] || fail "deliver must report a message left in the composer as rc=5, got $rc"
 grep -Fq 'NOT-DELIVERED CD-LIVE' <<<"$out" || fail "deliver did not print a NOT-DELIVERED verdict line"
 
-# The command bodies must take their verdict from that exit code rather than from prose.
+# The v2 Orca-native command bodies route delivery through `notify` (Orca orchestration mailbox)
+# and enforce strict exit-code verdicts without legacy tmux double-Enter / heredoc boilerplate.
 for file in \
   "$REPO_ROOT/commands-src/cd-notify.body.md" \
   "$REPO_ROOT/claude-code/commands/cd-notify.md" \
   "$REPO_ROOT/skills/cd-notify/SKILL.md" \
+  "$REPO_ROOT/antigravity/skills/cd-notify/SKILL.md" \
   "$REPO_ROOT/commands-src/cd-broadcast.body.md" \
   "$REPO_ROOT/claude-code/commands/cd-broadcast.md" \
-  "$REPO_ROOT/skills/cd-broadcast/SKILL.md"; do
-  grep -Fq 'deliver' "$file" \
-    || fail "$file does not route delivery through the deliver subcommand"
+  "$REPO_ROOT/skills/cd-broadcast/SKILL.md" \
+  "$REPO_ROOT/antigravity/skills/cd-broadcast/SKILL.md"; do
+  grep -Fq 'notify' "$file" \
+    || fail "$file does not route delivery through the unified notify subcommand"
+  grep -Fq 'orca orchestration send' "$file" \
+    || fail "$file does not document Orca orchestration mailbox delivery"
   grep -Fq 'NOT-DELIVERED' "$file" \
     || fail "$file does not tell the caller to report the NOT-DELIVERED reason"
-  grep -Fq 'mandatory second bare' "$file" \
-    || fail "$file no longer documents the mandatory second bare Enter"
   grep -Fq 'is not a successful' "$file" \
     || fail "$file does not forbid summarising a partially-failed batch as done"
-  # Free text must never be interpolated into a double-quoted shell string: the caller's shell
-  # command-substitutes backticks and expands $ BEFORE deliver sees the message, so it arrives
-  # hollowed out and every downstream check confirms the mangled text as delivered.
-  grep -Fq "<<'CD_MSG'" "$file" \
-    || fail "$file does not build the message with a quoted heredoc"
+  if grep -Fq 'mandatory second bare' "$file"; then
+    fail "$file still carries legacy tmux double-Enter prose in default prompt"
+  fi
+  if grep -Fq "<<'CD_MSG'" "$file"; then
+    fail "$file still carries legacy heredoc boilerplate in default prompt"
+  fi
 done
 
-# Nothing may hand a raw pane id to inject-message from a command body any more: the pane id is
-# where the skipped-check failures got in (a stamped pane outlives the agent that owned it).
+# Nothing may hand a raw pane id to inject-message from a command body any more.
 for file in "$REPO_ROOT"/commands-src/*.body.md; do
   if grep -Eq 'inject-message "?\$?\{?P' "$file"; then
-    fail "$file still injects by pane id instead of calling deliver with a branch id"
+    fail "$file still injects by pane id instead of calling notify/deliver"
   fi
 done
 
 for file in \
   "$REPO_ROOT/commands-src/cd-enter.body.md" \
   "$REPO_ROOT/claude-code/commands/cd-enter.md" \
-  "$REPO_ROOT/skills/cd-enter/SKILL.md"; do
-  grep -Fq '`pane_title` is not a branch id in codex' "$file" \
-    || fail "$file does not document the Codex pane-title difference"
-  grep -Fq 'Long injected messages need a second Enter' "$file" \
-    || fail "$file does not document the Codex injection difference"
-  if grep -Fq 'No `Stop` event' "$file"; then
-    fail "$file repeats the retired claim that Codex has no Stop hook"
+  "$REPO_ROOT/skills/cd-enter/SKILL.md" \
+  "$REPO_ROOT/antigravity/skills/cd-enter/SKILL.md"; do
+  grep -Fq -- '--here' "$file" \
+    || fail "$file does not document --here as the default workspace mode"
+  grep -Fq 'docs/legacy-tmux.md' "$file" \
+    || fail "$file does not point off-Orca tmux notes to docs/legacy-tmux.md"
+  if grep -Fq 'pane-border-status' "$file"; then
+    fail "$file still carries legacy tmux pane-border prose"
   fi
-done
-
-for file in \
-  "$REPO_ROOT/commands-src/cd-notify.meta.yaml" \
-  "$REPO_ROOT/claude-code/commands/cd-notify.md" \
-  "$REPO_ROOT/skills/cd-notify/SKILL.md" \
-  "$REPO_ROOT/commands-src/cd-broadcast.meta.yaml" \
-  "$REPO_ROOT/claude-code/commands/cd-broadcast.md" \
-  "$REPO_ROOT/skills/cd-broadcast/SKILL.md"; do
-  grep -Fq 'branch=#{@cd_branch}' "$file" \
-    || fail "$file does not expose stable branch ids in the human pane list"
 done
 
 # --- sender identity (self-id) -------------------------------------------------
@@ -324,15 +317,16 @@ for file in \
   "$REPO_ROOT/commands-src/cd-notify.meta.yaml" \
   "$REPO_ROOT/commands-src/cd-notify.body.md" \
   "$REPO_ROOT/claude-code/commands/cd-notify.md" \
-  "$REPO_ROOT/skills/cd-notify/SKILL.md"; do
+  "$REPO_ROOT/skills/cd-notify/SKILL.md" \
+  "$REPO_ROOT/antigravity/skills/cd-notify/SKILL.md"; do
   if grep -Fq 'CD_BRANCH:-master' "$file"; then
     fail "$file still defaults an unbound sender to master"
   fi
   grep -Fq 'self-id' "$file" || fail "$file does not resolve the sender via self-id"
 done
-grep -Fq 'SELF_LABEL' "$REPO_ROOT/claude-code/commands/cd-notify.md" \
-  || fail "cd-notify does not put the self-id label on the wire"
+grep -Fq 'self_label' "$REPO_ROOT/claude-code/scripts/cd-orca.py" \
+  || fail "cd-orca.py does not put the fail-closed self_label on the wire"
 
 "$REPO_ROOT/sync-commands.sh" --check >/dev/null
 
-printf 'PASS: notify pointer gate, Codex-safe injection sequence, and sender identity\n'
+printf 'PASS: notify pointer gate, Orca mailbox & tmux fallback, and sender identity\n'

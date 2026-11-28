@@ -24,10 +24,7 @@ sid="$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
 cwd="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
 source="$(printf '%s' "$INPUT" | jq -r '.source // empty' 2>/dev/null || true)"
 
-# CD_ROLE=explainer (no CD_BRANCH) -> the fixed dirty-questions sidecar (CD-E01). Mirror the
-# claude session-start explainer path: bind role=explainer/branch_id=CD-E01, inject the shared
-# charter (explainer-context.sh — the SAME SoT the claude side reads), emit via the SessionStart
-# envelope. Handled BEFORE the CD_BRANCH guard because the explainer carries no CD_BRANCH.
+# CD_ROLE=explainer (no CD_BRANCH) -> the fixed dirty-questions sidecar (CD-E01).
 if [ -z "${CD_BRANCH:-}" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
   xdir=""
   d="${cwd:-$PWD}"
@@ -40,10 +37,33 @@ if [ -z "${CD_BRANCH:-}" ] && [ "${CD_ROLE:-}" = "explainer" ]; then
     mkdir -p "$xdir/bindings" 2>/dev/null
     printf '{"session_id":"%s","role":"explainer","branch_id":"CD-E01"}\n' "$sid" \
       > "$xdir/bindings/$sid.json" 2>/dev/null || true
+    bash "$SCRIPT_DIR/../claude-code/scripts/cd-tmux.sh" sync-session-pane "$sid" CD-E01 "$xdir" >/dev/null 2>&1 || true
   fi
   xctx="$(bash "$SCRIPT_DIR/../claude-code/scripts/explainer-context.sh" 2>/dev/null || true)"
   [ -n "$xctx" ] || exit 0
   printf '%s' "$xctx" | jq -Rsc \
+    '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:.}}' 2>/dev/null || exit 0
+  exit 0
+fi
+
+# CD_ROLE=secretary or CD_BRANCH=CD-S01 -> fixed multi-branch coordinator (CD-S01).
+if [ "${CD_ROLE:-}" = "secretary" ] || [ "${CD_BRANCH:-}" = "CD-S01" ]; then
+  sdir=""
+  d="${cwd:-$PWD}"
+  while [ -n "$d" ] && [ "$d" != "/" ]; do
+    [ -d "$d/.conductor" ] && { sdir="$d/.conductor"; break; }
+    d="$(dirname "$d")"
+  done
+  [ -n "$sdir" ] || exit 0
+  if [ -n "$sid" ]; then
+    mkdir -p "$sdir/bindings" "$sdir/branches/CD-S01" 2>/dev/null
+    printf '{"session_id":"%s","role":"secretary","branch_id":"CD-S01"}\n' "$sid" \
+      > "$sdir/bindings/$sid.json" 2>/dev/null || true
+    bash "$SCRIPT_DIR/../claude-code/scripts/cd-tmux.sh" sync-session-pane "$sid" CD-S01 "$sdir" >/dev/null 2>&1 || true
+  fi
+  sctx="$(bash "$SCRIPT_DIR/../claude-code/scripts/secretary-context.sh" 2>/dev/null || true)"
+  [ -n "$sctx" ] || exit 0
+  printf '%s' "$sctx" | jq -Rsc \
     '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:.}}' 2>/dev/null || exit 0
   exit 0
 fi

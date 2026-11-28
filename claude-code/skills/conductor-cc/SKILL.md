@@ -32,9 +32,10 @@ When a read is denied in the master, that is by design: spawn an **Explore** sub
 
 1. **Routing** — where does a request belong?
    - master: changes to goals, scope, constraints, the branch map, merges, snapshots.
+   - secretary (`CD-S01`): read-only multi-branch/federated patrol, `[DECISION_NEEDED]` aggregation, relaying user-approved directives (hard write-locked off business code & master records).
    - a branch: exploratory / implementation / research / review work with many intermediate details.
-   - explainer sidecar: long explanations, tutorials, "I don't fully get this yet."
-2. **Dependency / wave planning** — never assume all branches run in parallel. Classify each: `ready_parallel` (runs now from the current snapshot), `dependent` (needs another branch's output), `gate` (a review/merge/decision), `optional`, `explainer`. Only open current-wave branches. No fixed cap on active interactive branches — the bound is the user's attention, not a number.
+   - explainer sidecar (`CD-E01`): long explanations, tutorials, "I don't fully get this yet."
+2. **Dependency / wave planning** — never assume all branches run in parallel. Classify each: `ready_parallel` (runs now from the current snapshot), `dependent` (needs another branch's output), `gate` (a review/merge/decision), `optional`, `explainer`. Only open current-wave branches. Parallelism is governed by **write-ownership & resource conflict domains**, not a fixed branch count cap.
 3. **What to merge** — at `/conductor-cc:cd-merge`, verify first, explicitly disposition every **proposed global decision**, and write a short immutable archive record. `master-snapshot.md` keeps only active/unresolved context; completed summaries do not accumulate there. Reject reports that don't meet the brief (the cd-merge-verify subagent backs you up). Explainer output never merges by default.
 4. **Card before session** — create a branch card + brief (`/conductor-cc:cd-branch`) before anyone opens a session. If dependencies are ambiguous, ask the user before creating threads.
 5. **Staleness** — if the master snapshot advances in a way that invalidates an active brief, mark it stale and offer to refresh; don't silently sync.
