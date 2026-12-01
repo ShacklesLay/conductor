@@ -44,7 +44,7 @@ if [ "$ROLE" = "secretary" ]; then
       ;;
     Bash)
       cmd="$(cd_tool_input command)"
-      reason="$(python3 "$SCRIPT_DIR/secretary_cmd_guard.py" "$cmd" 2>/dev/null)" || {
+      reason="$(CD_GUARD_CWD="${CD_CWD:-$PWD}" python3 "$SCRIPT_DIR/secretary_cmd_guard.py" "$cmd" 2>/dev/null)" || {
         cd_decide deny "${reason:-Secretary (CD-S01) shell write-lock: command blocked.}"
       }
       ;;

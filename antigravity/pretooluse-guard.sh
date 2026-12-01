@@ -68,7 +68,7 @@ if [ "$ROLE" = "secretary" ]; then
       ;;
     run_command|Bash)
       cmd="$(printf '%s' "$CD_TOOL_INPUT" | jq -r '.CommandLine // .command // empty' 2>/dev/null || true)"
-      reason="$(python3 "$CD_CORE_SCRIPTS/secretary_cmd_guard.py" "$cmd" 2>/dev/null)" || {
+      reason="$(CD_GUARD_CWD="${CD_CWD:-$PWD}" python3 "$CD_CORE_SCRIPTS/secretary_cmd_guard.py" "$cmd" 2>/dev/null)" || {
         agy_deny "${reason:-Secretary (CD-S01) shell write-lock: command blocked.}"
       }
       ;;

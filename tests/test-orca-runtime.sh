@@ -475,13 +475,25 @@ PYEOF
 unset ANTIGRAVITY_SOURCE_METADATA
 pass "P0 #2: Orca orchestration mailbox delivery + size/pointer gate + --all-active + notify-log"
 
-# 5. P1 #4 & #6: spawn-secretary (CD-S01) + [DECISION_NEEDED] escalation from sub-conductor to federated secretary
+# 5. P1 #4 & #6: spawn-secretary (CD-S01) dedicated sidebar workspace by default + reuse +
+#    --here / --workspace / spawn-branch passthrough + [DECISION_NEEDED] escalation
 sec_out="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-secretary)"
 case "$sec_out" in SPAWNED\|term_*\|agy) ;; *) fail "spawn-secretary unexpected output: $sec_out" ;; esac
 sec_handle="$(printf '%s' "$sec_out" | cut -d'|' -f2)"
-# Calling spawn-secretary again focuses existing CD-S01 instead of duplicating
+python3 - <<PYEOF
+import json
+st = json.load(open("$MOCK_STATE"))
+sec_term = next(t for t in st["terminals"] if t["handle"] == "$sec_handle")
+assert sec_term["worktreeId"] != "wt1::${WORKTREE_PARENT}::workspace:master-uuid", f"CD-S01 must default to dedicated workspace, got {sec_term}"
+sec_wt = next(w for w in st["worktrees"] if w["worktreeId"] == sec_term["worktreeId"])
+assert sec_wt["displayName"] == "CD-S01 秘书 · demo", f"unexpected CD-S01 workspace displayName: {sec_wt}"
+PYEOF
+# Calling spawn-secretary again focuses existing CD-S01 instead of duplicating (counts unchanged)
+wt_cnt_live="$(python3 -c 'import json; st=json.load(open("'"$MOCK_STATE"'")); print(len(st["worktrees"]), len(st["terminals"]))')"
 sec_again="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-secretary)"
 case "$sec_again" in ALREADY_LIVE\|"$sec_handle"\|*) ;; *) fail "second spawn-secretary should reuse live tab, got: $sec_again" ;; esac
+wt_cnt_after="$(python3 -c 'import json; st=json.load(open("'"$MOCK_STATE"'")); print(len(st["worktrees"]), len(st["terminals"]))')"
+[ "$wt_cnt_live" = "$wt_cnt_after" ] || fail "idempotent spawn-secretary changed counts: $wt_cnt_live -> $wt_cnt_after"
 
 # Escalate from well_timed/CD-019 -> automatically discovers federated live secretary CD-S01 in parent!
 (cd "$WORKTREE_SUB" && CD_BRANCH=CD-019 ORCA_TERMINAL_HANDLE=term_wt_cd019 ORCA_WORKTREE_ID="wt_sub::${WORKTREE_SUB}::workspace:sub-uuid" \
@@ -496,7 +508,7 @@ assert last["to"] == "$sec_handle", f"escalate should target live secretary $sec
 assert "[DECISION_NEEDED]" in last["body"] and "well_timed/CD-019" in last["body"], last
 assert "推荐选项: A: 保守阈值" in last["body"], last
 PYEOF
-pass "P1 #4 & #6: secretary CD-S01 spawn/reuse + federation-wide [DECISION_NEEDED] escalation"
+pass "P1 #4 & #6: secretary CD-S01 dedicated workspace spawn/reuse + federation-wide [DECISION_NEEDED] escalation"
 
 # 6. P1 #5: live cd-status --all --json driven directly by Orca worktree ps
 status_json="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" status --all --json)"
@@ -698,5 +710,102 @@ rc_b6=$?
 set -e
 [ "$rc_b6" -ne 0 ] || fail "B6 regression: finalize-merge accepted a report tampered after approve-merge!"
 pass "Review regressions B3/B4/B5/B6/R2 + I1/I2/I3/I5/I6/I12/I13 + M8/N1"
+
+# 9. Dedicated CD-S01 workspace reuse after close + --here + --workspace + spawn-branch passthrough + CD-E01 default --here
+wt_count_before="$(python3 -c 'import json; print(len(json.load(open("'"$MOCK_STATE"'"))["worktrees"]))')"
+# Close dead/exited CD-S01 terminal, re-spawn -> MUST reuse existing "CD-S01 秘书 · demo" workspace without duplicating
+(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" retire-branch CD-S01) >/dev/null
+sec_re="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-secretary)"
+case "$sec_re" in SPAWNED\|term_*\|agy) ;; *) fail "re-spawn secretary unexpected output: $sec_re" ;; esac
+sec_re_handle="$(printf '%s' "$sec_re" | cut -d'|' -f2)"
+python3 - <<PYEOF
+import json
+st = json.load(open("$MOCK_STATE"))
+assert len(st["worktrees"]) == int("$wt_count_before"), f"re-spawning CD-S01 should reuse workspace, count changed {len(st['worktrees'])} vs $wt_count_before"
+t = next(t for t in st["terminals"] if t["handle"] == "$sec_re_handle")
+w = next(w for w in st["worktrees"] if w["worktreeId"] == t["worktreeId"])
+assert w["displayName"] == "CD-S01 秘书 · demo", w
+PYEOF
+
+# Close CD-S01 and test --here via spawn-branch passthrough (`CD-S01 --here codex`)
+(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" retire-branch CD-S01) >/dev/null
+sec_here="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-branch "CD-S01 --here codex")"
+case "$sec_here" in SPAWNED\|term_*\|codex) ;; *) fail "spawn-branch CD-S01 --here codex unexpected output: $sec_here" ;; esac
+sec_here_handle="$(printf '%s' "$sec_here" | cut -d'|' -f2)"
+python3 - <<PYEOF
+import json
+st = json.load(open("$MOCK_STATE"))
+t = next(t for t in st["terminals"] if t["handle"] == "$sec_here_handle")
+assert t["worktreeId"] == "wt1::${WORKTREE_PARENT}::workspace:master-uuid", f"CD-S01 --here must stay in master workspace, got {t}"
+PYEOF
+
+# Close CD-S01 and test custom --workspace name
+(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" retire-branch CD-S01) >/dev/null
+sec_ws="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-secretary --workspace "Custom Sec")"
+case "$sec_ws" in SPAWNED\|term_*\|agy) ;; *) fail "spawn-secretary --workspace unexpected output: $sec_ws" ;; esac
+sec_ws_handle="$(printf '%s' "$sec_ws" | cut -d'|' -f2)"
+python3 - <<PYEOF
+import json
+st = json.load(open("$MOCK_STATE"))
+t = next(t for t in st["terminals"] if t["handle"] == "$sec_ws_handle")
+w = next(w for w in st["worktrees"] if w["worktreeId"] == t["worktreeId"])
+assert w["displayName"] == "Custom Sec", w
+PYEOF
+
+# Verify CD-E01 still defaults to --here (master workspace)
+exp_out="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-explainer)"
+case "$exp_out" in SPAWNED\|term_*\|agy) ;; *) fail "spawn-explainer unexpected output: $exp_out" ;; esac
+exp_handle="$(printf '%s' "$exp_out" | cut -d'|' -f2)"
+python3 - <<PYEOF
+import json
+st = json.load(open("$MOCK_STATE"))
+t = next(t for t in st["terminals"] if t["handle"] == "$exp_handle")
+assert t["worktreeId"] == "wt1::${WORKTREE_PARENT}::workspace:master-uuid", f"CD-E01 must default to --here, got {t}"
+PYEOF
+
+# Missing --workspace value and unrecognized --flag return exit 2
+set +e
+(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-secretary --workspace) 2>/dev/null
+rc_bad_ws=$?
+(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-secretary --worspace Foo) 2>/dev/null
+rc_bad_flag=$?
+set -e
+[ "$rc_bad_ws" -eq 2 ] || fail "spawn-secretary --workspace without name must exit 2, got $rc_bad_ws"
+[ "$rc_bad_flag" -eq 2 ] || fail "spawn-secretary --worspace typo must exit 2, got $rc_bad_flag"
+
+# I3: renamed dedicated workspace is still recovered via slug fallback (no duplicate workspace)
+python3 - <<PYEOF
+import json
+st = json.load(open("$MOCK_STATE"))
+for w in st["worktrees"]:
+    if w.get("displayName") == "CD-S01 秘书 · demo":
+        w["displayName"] = "User Renamed Sec"
+json.dump(st, open("$MOCK_STATE", "w"), indent=2)
+PYEOF
+(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" retire-branch CD-S01) >/dev/null
+wt_before_rename="$(python3 -c 'import json; print(len(json.load(open("'"$MOCK_STATE"'"))["worktrees"]))')"
+sec_rec="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-secretary)"
+case "$sec_rec" in SPAWNED\|term_*\|agy) ;; *) fail "renamed workspace recovery failed: $sec_rec" ;; esac
+wt_after_rename="$(python3 -c 'import json; print(len(json.load(open("'"$MOCK_STATE"'"))["worktrees"]))')"
+[ "$wt_before_rename" = "$wt_after_rename" ] || fail "I3: renamed workspace was duplicated ($wt_before_rename -> $wt_after_rename)"
+
+# M7: ALREADY_LIVE with explicit --here prints relocation hint on stderr
+hint_err="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-secretary --here 2>&1 >/dev/null)"
+grep -Fq "close it first to relocate" <<<"$hint_err" || fail "M7: expected relocate hint on stderr, got '$hint_err'"
+
+# --ws= and CD-E01 --workspace= variants
+(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" retire-branch CD-E01) >/dev/null
+exp_ws="$(cd "$WORKTREE_PARENT" && bash "$CD_TMUX" spawn-explainer --ws="Exp Desk")"
+case "$exp_ws" in SPAWNED\|term_*\|agy) ;; *) fail "spawn-explainer --ws= failed: $exp_ws" ;; esac
+exp_ws_h="$(printf '%s' "$exp_ws" | cut -d'|' -f2)"
+python3 - <<PYEOF
+import json
+st = json.load(open("$MOCK_STATE"))
+t = next(t for t in st["terminals"] if t["handle"] == "$exp_ws_h")
+w = next(w for w in st["worktrees"] if w["worktreeId"] == t["worktreeId"])
+assert w["displayName"] == "Exp Desk", w
+PYEOF
+
+pass "CD-S01 workspace reuse/recovery, --here/--ws= passthrough, unknown flag rejection, and CD-E01 --here default"
 
 echo "ALL Conductor v2 Orca runtime tests PASSED"

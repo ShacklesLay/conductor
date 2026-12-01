@@ -98,7 +98,8 @@ case "$CD_TOOL" in
   exec_command|shell|shell_command|Bash)
     if [ "$ROLE" = "secretary" ] || [ "${CD_ROLE:-}" = "secretary" ]; then
       cmd="$(printf '%s' "$CD_HOOK_INPUT" | jq -r '.tool_input.cmd // .tool_input.command // (.tool_input.command | if type=="array" then join(" ") else empty end) // empty' 2>/dev/null || true)"
-      reason="$(python3 "$SCRIPT_DIR/../claude-code/scripts/secretary_cmd_guard.py" "$cmd" 2>/dev/null)" || {
+      workdir="$(printf '%s' "$CD_HOOK_INPUT" | jq -r '.tool_input.workdir // empty' 2>/dev/null || true)"
+      reason="$(CD_GUARD_CWD="${workdir:-${CD_CWD:-$PWD}}" python3 "$SCRIPT_DIR/../claude-code/scripts/secretary_cmd_guard.py" "$cmd" 2>/dev/null)" || {
         jq -nc --arg r "${reason:-Secretary (CD-S01) shell write-lock: command blocked.}" \
           '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' 2>/dev/null \
           || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Secretary (CD-S01) shell write-lock."}}'

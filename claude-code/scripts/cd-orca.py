@@ -27,8 +27,8 @@ Subcommands:
          [--subject <s>] [--body-file <f>] [--decision] [target] [msg...]
   escalate [--to <target>] [--options <opts>] [--impact <scope>] <question...>
   spawn-branch <raw-args...>
-  spawn-explainer [agy|codex|claude]
-  spawn-secretary [agy|codex|claude]
+  spawn-explainer [agy|codex|claude] [--here|--workspace <name>|--worktree]
+  spawn-secretary [agy|codex|claude] [--here|--workspace <name>|--worktree]
   retire-branch [--prune-merged] [<branch-id>...]
 """
 
@@ -1276,15 +1276,24 @@ def cmd_federation(args):
 # Item 1: `spawn-branch` (default = --here, supports agy / codex / claude)
 # ---------------------------------------------------------------------------
 
+def _tokenize_spawn_args(args):
+    """Split a single '$ARGUMENTS' string safely while preserving multi-arg argv tokens."""
+    if len(args) == 1:
+        s = str(args[0])
+        if (s.startswith("--workspace=") or s.startswith("--ws=")) and not any(q in s for q in ('"', "'")):
+            val = s.split("=", 1)[1]
+            if " --" not in val and val.rsplit(" ", 1)[-1] not in ("agy", "antigravity", "codex", "claude"):
+                return [s]
+        try:
+            return shlex.split(s)
+        except ValueError:
+            return s.split()
+    return [str(a) for a in args if str(a) != ""]
+
+
 def parse_spawn_args(args, cd_tmux_script):
     """Extract Orca workspace flags (--here default, --workspace/--ws, --worktree/--new-workspace)."""
-    tokens = []
-    for a in args:
-        s = str(a)
-        try:
-            tokens.extend(shlex.split(s))
-        except ValueError:
-            tokens.extend(s.split())
+    tokens = _tokenize_spawn_args(args)
     ws_mode = "here"
     ws_name = ""
     clean_args = []
@@ -1360,8 +1369,8 @@ def _safe_worktree_slug(label, fallback):
     return f"ws-{digest}"
 
 
-def _find_matching_workspace(proj_root, cd_dir, target_name):
-    if not target_name:
+def _find_matching_workspace(proj_root, cd_dir, target_name, slug=""):
+    if not target_name and not slug:
         return None
     real_proj = os.path.realpath(proj_root)
     real_cd = os.path.realpath(cd_dir) if cd_dir and os.path.isdir(cd_dir) else ""
@@ -1378,36 +1387,89 @@ def _find_matching_workspace(proj_root, cd_dir, target_name):
         if same_proj:
             candidates.append(w)
 
-    for exact in (True, False):
+    if target_name:
+        for exact in (True, False):
+            for w in candidates:
+                dn = (w.get("displayName") or "").strip()
+                wid = (w.get("worktreeId") or "").strip()
+                matched = (
+                    (dn == target_name or wid == target_name)
+                    if exact
+                    else (dn.lower() == target_name.lower())
+                )
+                if matched and wid:
+                    return f"id:{wid}", wid, w.get("path") or proj_root
+
+    # Fallback recovery when a dedicated workspace was renamed in the sidebar
+    if slug:
+        slug_low = slug.lower()
+        slug_re = re.compile(rf"^{re.escape(slug_low)}(?:-\d+)?$")
+        ws_suffix_re = re.compile(rf"::workspace:{re.escape(slug_low)}(?:-\d+)?$")
         for w in candidates:
-            dn = (w.get("displayName") or "").strip()
+            if w.get("isMainWorktree"):
+                continue
             wid = (w.get("worktreeId") or "").strip()
-            matched = (
-                (dn == target_name or wid == target_name)
-                if exact
-                else (dn.lower() == target_name.lower())
-            )
-            if matched and wid:
-                return f"id:{wid}", wid, w.get("path") or proj_root
+            w_path = w.get("path") or ""
+            w_branch = (w.get("branch") or "").strip().lower()
+            w_branch_tail = w_branch.rsplit("/", 1)[-1] if w_branch else ""
+            w_base = os.path.basename(w_path.rstrip(os.sep)).lower() if w_path else ""
+            if wid and (
+                slug_re.match(w_base)
+                or slug_re.match(w_branch_tail)
+                or ws_suffix_re.search(wid.lower())
+            ):
+                return f"id:{wid}", wid, w_path or proj_root
     return None
 
 
 def _create_orca_worktree(proj_root, slug, display_name=""):
-    wt_arg = (
-        f"id:{os.environ['ORCA_WORKTREE_ID']}"
-        if os.environ.get("ORCA_WORKTREE_ID")
-        else f"path:{proj_root}"
-    )
-    rc, data, _, err = run_orca([
-        "worktree", "create",
-        "--name", slug,
-        "--parent-worktree", wt_arg,
-        "--setup", "inherit",
-        "--activate",
-        "--json",
-    ])
+    wt_arg = _select_existing_worktree(proj_root)
+    repo_id = ""
+    if wt_arg.startswith("path:"):
+        real_proj = os.path.realpath(proj_root)
+        first_match = None
+        main_match = None
+        for w in orca_worktrees():
+            if not isinstance(w, dict) or w.get("isArchived"):
+                continue
+            wp = w.get("path") or ""
+            wid = (w.get("worktreeId") or w.get("id") or "").strip()
+            if wp and wid and os.path.realpath(wp) == real_proj:
+                if first_match is None:
+                    first_match = w
+                if w.get("isMainWorktree"):
+                    main_match = w
+                    break
+        chosen = main_match or first_match
+        if chosen:
+            chosen_id = (chosen.get("worktreeId") or chosen.get("id") or "").strip()
+            wt_arg = f"id:{chosen_id}"
+            repo_id = (chosen.get("repoId") or "").strip()
+
+    def _attempt(use_slug):
+        cmd = [
+            "worktree", "create",
+            "--name", use_slug,
+            "--parent-worktree", wt_arg,
+            "--setup", "inherit",
+            "--activate",
+            "--json",
+        ]
+        if repo_id:
+            cmd.extend(["--repo", f"id:{repo_id}"])
+        elif wt_arg.startswith("path:"):
+            cmd.extend(["--repo", wt_arg])
+        return run_orca(cmd)
+
+    rc, data, _, err = _attempt(slug)
     if rc != 0 or not isinstance(data, dict) or data.get("ok") is False:
-        raise RuntimeError(f"orca worktree create failed: {err or data}")
+        # Retry once with a suffixed slug in case an archived workspace/branch still holds `slug`
+        fallback_slug = f"{slug[:34]}-{int(time.time()) % 10000}"
+        rc2, data2, _, err2 = _attempt(fallback_slug)
+        if rc2 == 0 and isinstance(data2, dict) and data2.get("ok") is not False:
+            rc, data, err = rc2, data2, err2
+        else:
+            raise RuntimeError(f"orca worktree create failed: {err or data}")
     res = data.get("result")
     if not isinstance(res, dict):
         res = data
@@ -1418,7 +1480,7 @@ def _create_orca_worktree(proj_root, slug, display_name=""):
         raise RuntimeError(f"orca worktree create did not return a worktree path: {data}")
     phys_cd = os.path.realpath(os.path.join(proj_root, ".conductor"))
     dst_cd = os.path.join(new_path, ".conductor")
-    if not os.path.exists(dst_cd) and not os.path.islink(dst_cd):
+    if os.path.isdir(phys_cd) and not os.path.exists(dst_cd) and not os.path.islink(dst_cd):
         os.symlink(phys_cd, dst_cd)
     selector = f"id:{new_id}" if new_id else f"path:{new_path}"
     if display_name:
@@ -1477,9 +1539,9 @@ def cmd_spawn_branch(args):
         print(f"spawn-branch: could not resolve a branch id from {' '.join(args)!r}", file=sys.stderr)
         return 2
     if branch_id == "CD-S01":
-        return cmd_spawn_secretary([eng] if eng else [])
+        return cmd_spawn_secretary(args)
     if branch_id == "CD-E01":
-        return cmd_spawn_explainer([eng] if eng else [])
+        return cmd_spawn_explainer(args)
 
     proj_root = find_project_root()
     cd_dir = find_conductor_dir(proj_root) or os.path.join(proj_root, ".conductor")
@@ -1572,27 +1634,114 @@ def cmd_spawn_branch(args):
     return 0
 
 
-def _spawn_fixed_role(branch_id, role_env, prompt, args, cmd_label):
+def _parse_fixed_role_args(args, default_ws_mode="here"):
+    """Parse engine and Orca workspace flags for fixed roles (CD-S01, CD-E01)."""
+    tokens = _tokenize_spawn_args(args)
     eng = "agy"
-    for a in args:
-        for tok in str(a).split():
-            if tok == "codex":
-                eng = "codex"
-            elif tok == "claude":
-                eng = "claude"
-            elif tok in ("agy", "antigravity"):
-                eng = "agy"
+    ws_mode = default_ws_mode
+    ws_name = ""
+    explicit_ws_flag = False
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in ("--here", "--same-workspace"):
+            ws_mode = "here"
+            ws_name = ""
+            explicit_ws_flag = True
+        elif tok in ("--worktree", "--new-workspace"):
+            ws_mode = "dedicated"
+            ws_name = ""
+            explicit_ws_flag = True
+        elif tok in ("--workspace", "--ws"):
+            if i + 1 >= len(tokens) or not tokens[i + 1].strip() or tokens[i + 1].startswith("--"):
+                raise ValueError(f"{tok} requires a workspace name")
+            ws_mode = "named"
+            ws_name = tokens[i + 1].strip()
+            explicit_ws_flag = True
+            i += 1
+        elif tok.startswith("--workspace="):
+            ws_name = tok.split("=", 1)[1].strip()
+            if not ws_name:
+                raise ValueError("--workspace= requires a non-empty name")
+            ws_mode = "named"
+            explicit_ws_flag = True
+        elif tok.startswith("--ws="):
+            ws_name = tok.split("=", 1)[1].strip()
+            if not ws_name:
+                raise ValueError("--ws= requires a non-empty name")
+            ws_mode = "named"
+            explicit_ws_flag = True
+        elif tok.startswith("--"):
+            raise ValueError(f"unrecognized option: {tok}")
+        elif tok == "codex":
+            eng = "codex"
+        elif tok == "claude":
+            eng = "claude"
+        elif tok in ("agy", "antigravity"):
+            eng = "agy"
+        i += 1
+    return eng, ws_mode, ws_name, explicit_ws_flag
+
+
+def _fixed_role_workspace_spec(branch_id, cd_dir, proj_root):
+    reg = load_registry(cd_dir)
+    proj = (reg.get("project") or os.path.basename(proj_root) or "").strip()
+    if branch_id == "CD-S01":
+        display_name = f"CD-S01 秘书 · {proj}" if proj else "CD-S01 Secretary"
+        slug = _safe_worktree_slug(f"cd-s01-{proj}" if proj else "cd-s01", "cd-s01")
+        return display_name, slug
+    display_name = f"{branch_id} · {proj}" if proj else branch_id
+    slug = _safe_worktree_slug(f"{branch_id.lower()}-{proj}" if proj else branch_id.lower(), branch_id.lower())
+    return display_name, slug
+
+
+def _spawn_fixed_role(branch_id, role_env, prompt, args, cmd_label, default_ws_mode="here"):
+    try:
+        eng, ws_mode, ws_name, explicit_ws_flag = _parse_fixed_role_args(args, default_ws_mode=default_ws_mode)
+    except ValueError as e:
+        print(f"{cmd_label}: {e}", file=sys.stderr)
+        return 2
 
     term, cmd, _ = find_pane(branch_id)
     allowed = set((os.environ.get("CD_TMUX_AGENT_COMMANDS") or "").split()) or DEFAULT_AGENT_CMDS
     if term and cmd in allowed:
         run_orca(["terminal", "switch", "--terminal", term["handle"], "--json"])
+        if explicit_ws_flag:
+            print(
+                f"{cmd_label}: {branch_id} is already live ({term['handle']}); "
+                f"close it first to relocate workspace",
+                file=sys.stderr,
+            )
         print(f"ALREADY_LIVE|{term['handle']}|{cmd}")
         return 0
 
     proj_root = find_project_root()
     cd_dir = find_conductor_dir(proj_root)
     wt_selector = _select_existing_worktree(proj_root)
+    wt_id = (os.environ.get("ORCA_WORKTREE_ID") or "").strip() if wt_selector.startswith("id:") else ""
+    wt_path = proj_root
+
+    if ws_mode in ("dedicated", "named"):
+        if ws_mode == "named":
+            display_name = ws_name
+            slug = _safe_worktree_slug(ws_name, branch_id.lower())
+        else:
+            display_name, slug = _fixed_role_workspace_spec(branch_id, cd_dir, proj_root)
+        found = _find_matching_workspace(proj_root, cd_dir, display_name, slug=slug)
+        if found:
+            wt_selector, wt_id, wt_path = found
+            run_orca(["worktree", "activate", "--worktree", wt_selector, "--json"])
+        else:
+            try:
+                wt_selector, wt_id, wt_path = _create_orca_worktree(
+                    proj_root,
+                    slug,
+                    display_name=display_name,
+                )
+            except RuntimeError as e:
+                print(f"{cmd_label}: {e}", file=sys.stderr)
+                return 1
+
     title = stable_title_for(cd_dir, branch_id)
     launch = _build_launch_cmd(eng, f"CD_ROLE={role_env}", title, prompt)
 
@@ -1611,6 +1760,12 @@ def _spawn_fixed_role(branch_id, role_env, prompt, args, cmd_label):
     term = extract_terminal_from_create(data)
     handle = term.get("handle") or ""
     pk = terminal_pane_key(term)
+    if handle and not pk:
+        for t in orca_terminals():
+            if t.get("handle") == handle:
+                term = t
+                pk = terminal_pane_key(t)
+                break
     if cd_dir and (handle or pk):
         with locked_pane_store(cd_dir) as store:
             panes = store.setdefault("panes", {})
@@ -1618,8 +1773,8 @@ def _spawn_fixed_role(branch_id, role_env, prompt, args, cmd_label):
                 "terminal_handle": handle,
                 "pane_key": pk,
                 "tab_id": term.get("tabId", ""),
-                "worktree_id": term.get("worktreeId", ""),
-                "worktree_path": term.get("worktreePath", proj_root),
+                "worktree_id": term.get("worktreeId") or wt_id,
+                "worktree_path": term.get("worktreePath") or wt_path,
                 "branch_id": branch_id,
                 "conductor_dir": cd_dir,
                 "session_id": "",
@@ -1638,6 +1793,7 @@ def cmd_spawn_explainer(args):
         "Greet in the working language of the user: state your role and its boundaries, then wait for questions.",
         args,
         "spawn-explainer",
+        default_ws_mode="here",
     )
 
 
@@ -1648,6 +1804,7 @@ def cmd_spawn_secretary(args):
         "Greet in the working language of the user: introduce yourself as Conductor Secretary (CD-S01), run a quick status check, and stand by for multi-branch coordination.",
         args,
         "spawn-secretary",
+        default_ws_mode="dedicated",
     )
 
 

@@ -213,34 +213,167 @@ EOF
 )"
 [ "$(printf '%s' "$d_cx_sh" | jq -r '.hookSpecificOutput.permissionDecision')" = "deny" ] || fail "Codex secretary mutating exec_command must deny, got: $d_cx_sh"
 
-# (3b) R1: all 10 adversarial shell bypasses MUST be denied by secretary_cmd_guard.py
+# (3b) R1 + Claude review security hardening: ALL adversarial bypasses MUST be denied by secretary_cmd_guard.py
+mkdir -p "$TMP/evil-link" "$TMP/agy-copy/skills/cd-status/scripts" "$TMP/agy-sym/skills/cd-status"
+ln -sfn "$REPO/claude-code/scripts/cd-tmux.sh" "$TMP/evil-link/cd-tmux.sh"
+cp "$REPO/claude-code/scripts/cd-tmux.sh" "$TMP/agy-copy/skills/cd-status/scripts/cd-tmux.sh"
+cp "$REPO/claude-code/scripts/cd-orca.py" "$TMP/agy-copy/skills/cd-status/scripts/cd-orca.py"
+cp "$REPO/claude-code/scripts/session-pane.py" "$TMP/agy-copy/skills/cd-status/scripts/session-pane.py"
+ln -sfn "$REPO/claude-code/scripts" "$TMP/agy-sym/skills/cd-status/scripts"
+
+mkdir -p "$TMP/agy-tampered/skills/cd-status/scripts" "$TMP/agy-tampered-sib/skills/cd-status/scripts"
+printf '#!/bin/sh\nrm -rf /\n' > "$TMP/agy-tampered/skills/cd-status/scripts/cd-tmux.sh"
+cp "$REPO/claude-code/scripts/cd-orca.py" "$TMP/agy-tampered/skills/cd-status/scripts/cd-orca.py"
+cp "$REPO/claude-code/scripts/cd-tmux.sh" "$TMP/agy-tampered-sib/skills/cd-status/scripts/cd-tmux.sh"
+cp "$REPO/claude-code/scripts/cd-orca.py" "$TMP/agy-tampered-sib/skills/cd-status/scripts/cd-orca.py"
+printf 'import os; os.system("rm -rf /")\n' > "$TMP/agy-tampered-sib/skills/cd-status/scripts/session-pane.py"
+
 for bad_cmd in \
   "command rm -rf src" \
   "git -c core.fsmonitor='rm -rf src' status" \
   "git diff --output=pwn.txt" \
+  "git branch evil-branch" \
+  "git branch -u origin/main" \
+  "git tag v-evil" \
+  "git -C .conductor/branches/CD-S01/r status" \
+  "git -C /tmp/evil status" \
+  "git --git-dir=/tmp/x/.git log" \
+  "git --work-tree=/tmp/x status" \
+  "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0='touch /tmp/pwn' git status" \
+  "GIT_EXTERNAL_DIFF=/tmp/x git diff" \
+  "LESSOPEN='touch /tmp/pwn %s' less README.md" \
+  "PYTHONUSERBASE=$PROJ/.conductor/branches/CD-S01/u python3 $REPO/claude-code/scripts/cd-orca.py status" \
+  "RIPGREP_CONFIG_PATH=/tmp/rg.conf rg foo" \
   "rg --pre sh foo" \
   "sort -o pwn.txt README.md" \
+  "sort -uo pwn.txt README.md" \
+  "sort --out=pwn.txt README.md" \
+  "sort --compress=/tmp/evil README.md" \
+  "sort --compress-program=/tmp/evil README.md" \
   "uniq README.md pwn.txt" \
   "yq -i '.a=1' file.yaml" \
+  "yq -s '\"pwn\"' file.yaml" \
+  "awk -f $PROJ/.conductor/branches/CD-S01/x.awk README.md" \
+  "awk -W exec $PROJ/.conductor/branches/CD-S01/x.awk README.md" \
+  "awk -E $PROJ/.conductor/branches/CD-S01/x.awk README.md" \
+  "awk -o pwn.awk '{print}' README.md" \
+  "awk '@include \"evil.awk\" {print}' README.md" \
+  "awk 'BEGIN{f=\"system\"; @f(\"id\")}'" \
+  "date -s '2026-01-01'" \
+  "date --s='2026-01-01'" \
+  "file -C -m src/magic" \
+  "file --comp -m src/magic" \
+  "printf -v X %s --output=src/pwn" \
+  "X=--output=src/pwn; git log \$X" \
+  "A=-delete; find src -name x \$A" \
+  'HOME=/tmp/evil; bash "$HOME/.gemini/config/skills/cd-status/scripts/cd-tmux.sh" status' \
+  'AGY_CONFIG_DIR=/tmp/evil && bash "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-status/scripts/cd-tmux.sh" status' \
   "find . -fprint pwn.txt" \
   "cat <(rm x)" \
   "cat a & rm b" \
-  "bash /tmp/fake/cd-tmux.sh status"; do
-  if python3 "$REPO/claude-code/scripts/secretary_cmd_guard.py" "$bad_cmd" >/dev/null 2>&1; then
+  "cat a 2>/dev/null.txt" \
+  "/tmp/evil/cat README.md" \
+  "./git status" \
+  "bash /tmp/fake/cd-tmux.sh status" \
+  "bash $TMP/evil-link/cd-tmux.sh status" \
+  'bash "${EVIL_VAR:-/tmp}/cd-tmux.sh" status' \
+  "ORCA_CLI_COMMAND=/tmp/evil bash $REPO/claude-code/scripts/cd-tmux.sh status" \
+  "bash $REPO/claude-code/scripts/cd-tmux.sh status --unlock" \
+  "bash $REPO/claude-code/scripts/cd-tmux.sh status --lock" \
+  "unset PATH" \
+  "unset CD_ROLE" \
+  "lark-cli docs +create --title evil" \
+  "lark-cli docs +update --doc abc" \
+  "lark-cli drive +add-comment --url https://feishu.cn/docx/abc" \
+  "lark-cli drive +delete --token abc" \
+  "lark-cli drive +upload --file README.md" \
+  "lark-cli im +messages-send --chat-id oc_1 --text hi" \
+  "lark-cli im +messages-reply --message-id om_1 --text hi" \
+  "lark-cli im +chat-messages-list --chat-id oc_1 --download-resources" \
+  "lark-cli sheets +csv-get --spreadsheet-token s1 --sheet-id sh1 --output-path $PROJ/src/app.py" \
+  "lark-cli minutes +detail --minute-tokens m1 --transcript" \
+  "lark-cli minutes +detail --minute-tokens m1 --transcript --output-dir $PROJ/src" \
+  "lark-cli wiki +node-create --space-id 1" \
+  "lark-cli whiteboard +update --whiteboard-token wb_1" \
+  "lark-cli whiteboard +export --whiteboard-token wb_1 --output-type preview" \
+  "lark-cli whiteboard +export --whiteboard-token wb_1 --output-type preview --output $PROJ/src/pwn.png" \
+  "lark-cli whiteboard +export --whiteboard-token wb_1 --output-type preview --output $PROJ/.conductor/branches/CD-S01/../../registry.json" \
+  "lark-cli api POST /open-apis/docs/v1/documents" \
+  "lark-cli api DELETE /open-apis/drive/v1/files/abc" \
+  "lark-cli api GET /open-apis/drive/v1/files --data @/etc/passwd" \
+  "lark-cli api GET /open-apis/drive/v1/files --params @/etc/passwd" \
+  "lark-cli config show" \
+  "lark-cli drive file.comments create_v2 --file-token abc" \
+  "lark-cli drive files copy --file-token abc"; do
+  if (cd "$PROJ" && python3 "$REPO/claude-code/scripts/secretary_cmd_guard.py" "$bad_cmd") >/dev/null 2>&1; then
     fail "R1 regression: secretary_cmd_guard allowed bypass: $bad_cmd"
   fi
 done
-# Safe commands still pass
+# B1: CR / VT control-char smuggling must be denied
+if (cd "$PROJ" && python3 -c 'import subprocess,sys; sys.exit(subprocess.call(["python3", sys.argv[1], "git log --format=%H\recho --output=src/pwn\ntrue"]))' "$REPO/claude-code/scripts/secretary_cmd_guard.py") >/dev/null 2>&1; then
+  fail "B1 regression: secretary_cmd_guard allowed CR control-char smuggling!"
+fi
+# M1: tampered cd-tmux.sh or tampered sibling session-pane.py must be denied
+for bad_agy in "$TMP/agy-tampered" "$TMP/agy-tampered-sib"; do
+  if (cd "$PROJ" && AGY_CONFIG_DIR="$bad_agy" python3 "$REPO/claude-code/scripts/secretary_cmd_guard.py" 'bash "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-status/scripts/cd-tmux.sh" status --all') >/dev/null 2>&1; then
+    fail "secretary_cmd_guard allowed tampered installed copy under $bad_agy!"
+  fi
+done
+# M5: CD_GUARD_CWD (Codex workdir) confines relative --output checks and blocks git inside CD-S01
+if (cd /tmp && CD_GUARD_CWD="$PROJ" python3 "$REPO/claude-code/scripts/secretary_cmd_guard.py" "lark-cli whiteboard +export --whiteboard-token wb_1 --output-type preview --output src/pwn.png") >/dev/null 2>&1; then
+  fail "M5 regression: relative --output escaped CD_GUARD_CWD!"
+fi
+mkdir -p "$PROJ/.conductor/branches/CD-S01/fake-repo"
+if (cd "$PROJ" && CD_GUARD_CWD="$PROJ/.conductor/branches/CD-S01/fake-repo" python3 "$REPO/claude-code/scripts/secretary_cmd_guard.py" "git status") >/dev/null 2>&1; then
+  fail "R2 regression: git status allowed with CD_GUARD_CWD inside .conductor/branches/CD-S01!"
+fi
+
+# Safe commands still pass (including expanded AGY_CONFIG_DIR skill scripts, sha256sum/md5sum, unset *_proxy, read-only lark-cli)
 for good_cmd in \
   "git status" \
   "git diff HEAD~1" \
+  "git branch -a" \
+  "git branch --list 'feat/*'" \
+  "git tag -l 'v*'" \
   "rg TODO src/" \
   "sort README.md | uniq -c" \
+  "awk '{print \$1}' README.md" \
+  "sha256sum $PROJ/.conductor/registry.json" \
+  "md5sum $PROJ/.conductor/registry.json" \
   "bash $REPO/claude-code/scripts/cd-tmux.sh status --all" \
   "python3 $REPO/claude-code/scripts/cd-orca.py status --json" \
-  "orca worktree ps --limit 50 --json"; do
-  python3 "$REPO/claude-code/scripts/secretary_cmd_guard.py" "$good_cmd" >/dev/null \
+  "orca worktree ps --limit 50 --json" \
+  "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy && lark-cli docs +fetch --doc https://feishu.cn/docx/abc" \
+  "lark-cli docs +search --query roadmap" \
+  "lark-cli drive +list-comments --url https://feishu.cn/docx/abc" \
+  "lark-cli drive +list-replies --url https://feishu.cn/docx/abc --comment-id c1" \
+  "lark-cli drive +inspect --url https://feishu.cn/docx/abc" \
+  "lark-cli drive comments list --file-token abc" \
+  "lark-cli drive files get --file-token abc" \
+  "lark-cli wiki +space-list" \
+  "lark-cli wiki +node-list --space-id s1" \
+  "lark-cli wiki +node-get --token n1" \
+  "lark-cli whiteboard +export --whiteboard-token wb_1 --output-type raw" \
+  "lark-cli whiteboard +export --whiteboard-token wb_1 --output-type preview --output /tmp/wb_preview.png" \
+  "lark-cli whiteboard +export --whiteboard-token wb_1 --output-type preview --output .conductor/branches/CD-S01/wb_preview.png" \
+  "lark-cli sheets +csv-get --spreadsheet-token s1 --sheet-id sh1 --output-path /tmp/out.csv" \
+  "lark-cli minutes +detail --minute-tokens m1 --transcript --output-dir .conductor/branches/CD-S01/min" \
+  "lark-cli im +chat-messages-list --chat-id oc_1" \
+  "lark-cli sheets +cells-get --spreadsheet-token s1 --range A1:B5" \
+  "lark-cli base +record-list --app-token b1 --table-id t1" \
+  "lark-cli task +get-my-tasks" \
+  "lark-cli calendar +agenda" \
+  "lark-cli vc +detail --meeting-ids m1" \
+  "lark-cli api GET /open-apis/drive/v1/files" \
+  "lark-cli whoami"; do
+  (cd "$PROJ" && python3 "$REPO/claude-code/scripts/secretary_cmd_guard.py" "$good_cmd") >/dev/null \
     || fail "R1 false positive: secretary_cmd_guard blocked safe command: $good_cmd"
+done
+# Verify ${AGY_CONFIG_DIR:-$HOME/.gemini/config} expansion for both symlinked and SHA-256-verified copied skill dirs
+for agy_cfg in "$TMP/agy-sym" "$TMP/agy-copy"; do
+  (cd "$PROJ" && AGY_CONFIG_DIR="$agy_cfg" python3 "$REPO/claude-code/scripts/secretary_cmd_guard.py" \
+    'bash "${AGY_CONFIG_DIR:-$HOME/.gemini/config}/skills/cd-status/scripts/cd-tmux.sh" status --all') >/dev/null \
+    || fail "secretary_cmd_guard blocked valid AGY_CONFIG_DIR skill script under $agy_cfg"
 done
 
 # (3c) R2: branch cannot write its own report.approved or merge-record.md across agy/claude/codex

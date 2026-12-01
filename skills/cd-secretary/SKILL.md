@@ -18,10 +18,15 @@ The secretary (`CD-S01`, `[CD-S01][secretary] <project>`) is the project's **one
 - **Decision aggregation & relay:** collects `[DECISION_NEEDED]` mailbox escalations into one batch queue for the user, and relays approved directives via `/cd-notify`.
 - **Hard write-locked (enforced by hooks):** cannot edit business code, cannot edit Conductor master records (writes only `.conductor/branches/CD-S01/`), and never makes directional decisions on behalf of the user.
 
-Run ONE call (reuses & focuses `CD-S01` if already live, otherwise opens a new tab in the current Orca workspace):
+Run ONE call (reuses & focuses `CD-S01` if already live; otherwise opens `CD-S01` in its **own dedicated Orca sidebar workspace** `CD-S01 秘书 · <project>` by default):
 
 ```bash
 bash "${CODEX_HOME:-$HOME/.codex}/skills/cd-secretary/scripts/cd-tmux.sh" spawn-secretary "$ARGUMENTS"
 ```
+
+Optional flags in `$ARGUMENTS`:
+- `agy` / `codex` / `claude`: select engine (default `agy`).
+- `--workspace <NAME>` / `--ws <NAME>` / `--workspace=<NAME>`: open/reuse a custom-named Orca sidebar workspace instead of `CD-S01 秘书 · <project>`.
+- `--here` / `--same-workspace`: open in the current project workspace instead of a dedicated sidebar workspace.
 
 Off Orca, run `CD_ROLE=secretary agy --dangerously-skip-permissions` (or `codex --dangerously-bypass-hook-trust`) in a terminal in the project root.
